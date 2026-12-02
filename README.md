@@ -21,7 +21,7 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 
 - Click a node to select it. Double-click a folder to open or close it, or double-click a file to open it in File View.
 - Drag a node to move it. Drag the background to pan, and use the mouse wheel to zoom. `F` fits the graph to the view.
-- Right-click a node for: **View** (File View), **Open**, **Show in Explorer**, **Copy path** (relative to the repository folder, e.g. `src\PeteKLink\App.xaml`), **Copy file path** (full path) and **Hide**. A hidden node (and everything under it) is greyed out in the Directory tab; select it there to show it again.
+- Right-click a node for: **View** (File View), **Open**, **Show in Explorer**, **Copy path** (relative to the repository folder, e.g. `src\PeteKLink\App.xaml`), **Copy file path** (full path) and **Hide**. `.gitignore` files start hidden (Settings > Hide .gitignore files in graph). A hidden node (and everything under it) is greyed out in the Directory tab; select it there to show it again.
 - Colors: green = added, orange = modified, red = deleted (dashed), purple = renamed.
 
 ## Build and run

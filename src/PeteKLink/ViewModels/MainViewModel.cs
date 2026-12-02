@@ -298,6 +298,8 @@ public sealed class MainViewModel : ObservableObject
             if (gen != _treeGen) return;
 
             var root = TreeBuilder.Build(repo.Name, repo.Root, filesTask.Result, changesTask.Result);
+            // Default for new nodes; CopyState below keeps what the user changed on known ones.
+            if (_settings.HideGitignoreFiles) SetGitignoreHidden(root, true);
             var old = Root;
             if (old is not null && old.RepoKey == root.RepoKey)
             {
@@ -355,6 +357,23 @@ public sealed class MainViewModel : ObservableObject
             : commits.Count >= HistoryLimit
                 ? $"Latest {HistoryLimit:N0} commits of {CurrentVersion.Name}"
                 : $"{commits.Count:N0} commit{(commits.Count == 1 ? "" : "s")} in {CurrentVersion.Name}";
+    }
+
+    public static bool IsGitignore(RepoNode node) =>
+        !node.IsFolder && string.Equals(node.Name, ".gitignore", StringComparison.OrdinalIgnoreCase);
+
+    static void SetGitignoreHidden(RepoNode root, bool hidden)
+    {
+        foreach (var n in root.SelfAndDescendants())
+            if (IsGitignore(n)) n.GraphHidden = hidden;
+    }
+
+    /// <summary>Changes the setting and applies it to the current tree.</summary>
+    public void SetHideGitignoreFiles(bool hide)
+    {
+        _settings.HideGitignoreFiles = hide;
+        SaveSettings();
+        if (Root is not null) SetGitignoreHidden(Root, hide);
     }
 
     // ------------------------------------------------------------------ filter

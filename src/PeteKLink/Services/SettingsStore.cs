@@ -7,6 +7,7 @@ public sealed class AppSettings
     public List<string> Repositories { get; set; } = new();
     public string? LastRepository { get; set; }
     public bool ShowGraphLabels { get; set; } = true;
+    public bool HideGitignoreFiles { get; set; } = true;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

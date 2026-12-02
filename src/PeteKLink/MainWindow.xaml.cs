@@ -41,6 +41,7 @@ public partial class MainWindow : Window
 
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
+        HideGitignoreMenu.IsChecked = vm.Settings.HideGitignoreFiles;
         Graph.NodeClicked += (_, node) => _ = SelectNodeAsync(node, SelectionSource.Graph);
         Graph.NodeActivated += (_, node) =>
         {
@@ -387,6 +388,12 @@ public partial class MainWindow : Window
         Graph.ShowLabels = ShowLabelsMenu.IsChecked;
         _vm.Settings.ShowGraphLabels = ShowLabelsMenu.IsChecked;
         _vm.SaveWindowSettings();
+    }
+
+    void HideGitignore_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.SetHideGitignoreFiles(HideGitignoreMenu.IsChecked);
+        Graph.RefreshNodes();
     }
 
     void OpenSettingsFile_Click(object sender, RoutedEventArgs e)

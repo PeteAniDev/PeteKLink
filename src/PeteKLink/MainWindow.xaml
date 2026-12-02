@@ -168,6 +168,8 @@
                         <ContextMenu>
                             <MenuItem x:Name="ShowLabelsMenu" Header="Show _labels in graph" IsCheckable="True"
                                       Click="ShowLabels_Click"/>
+                            <MenuItem x:Name="HideGitignoreMenu" Header="_Hide .gitignore files in graph" IsCheckable="True"
+                                      Click="HideGitignore_Click"/>
                             <Separator/>
                             <MenuItem Header="Open settings _file" Click="OpenSettingsFile_Click"/>
                         </ContextMenu>

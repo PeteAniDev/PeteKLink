@@ -186,6 +186,14 @@ public sealed class GraphView : FrameworkElement
         Rebuild();
     }
 
+    /// <summary>Rebuilds the visible graph after nodes' hidden or expanded state changed from outside.</summary>
+    public void RefreshNodes()
+    {
+        if (_selected is not null && (_selected.GraphHidden || _selected.Ancestors().Any(a => a.GraphHidden))) _selected = null;
+        _hover = null;
+        Rebuild();
+    }
+
     /// <summary>Hides the node and everything under it from the graph.</summary>
     public void Hide(RepoNode node)
     {

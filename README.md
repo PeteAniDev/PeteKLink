@@ -25,6 +25,10 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 
 ## Build and run
 
+To get a standalone exe, run `publish.cmd`. It writes `dist\PeteKLink.exe`, a single self-contained file (about 65 MB) that runs without .NET installed. Copy it anywhere and double-click it.
+
+For development:
+
 ```
 dotnet build
 dotnet run --project src/PeteKLink [path\to\repo]

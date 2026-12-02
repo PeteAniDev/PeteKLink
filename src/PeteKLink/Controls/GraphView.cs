@@ -74,6 +74,9 @@ public sealed class GraphView : FrameworkElement
     readonly List<(RepoNode Bug, RepoNode Target, bool Manual)> _bugLinks = new();
     IReadOnlyList<BugEntry> _bugs = Array.Empty<BugEntry>();
     RepoNode? _linkFrom;
+    HashSet<string> _hiddenTypes = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A file of a hidden type that was selected (e.g. in the Directory tab): shown anyway until another is.</summary>
+    RepoNode? _typePeek;
     Point _linkPoint;
     readonly Random _rng = new(17);
 
@@ -170,7 +173,7 @@ public sealed class GraphView : FrameworkElement
         for (int i = 0; i < n; i++)
         {
             var c = kids[i];
-            if (c.GraphHidden) continue;
+            if (c.GraphHidden || IsTypeHidden(c)) continue;
             if (!c.Placed)
             {
                 double angle = node.Parent is null
@@ -267,9 +270,29 @@ public sealed class GraphView : FrameworkElement
     }
 
     /// <summary>Shows the node again if it or an ancestor was hidden, opens every collapsed ancestor, then selects it.</summary>
+    /// <summary>Hides files with these types (see <see cref="FileTypes.Of"/>) from the graph.</summary>
+    public void SetHiddenTypes(IEnumerable<string> types)
+    {
+        var set = new HashSet<string>(types, StringComparer.OrdinalIgnoreCase);
+        if (set.SetEquals(_hiddenTypes)) return;
+        _hiddenTypes = set;
+        _typePeek = null;
+        if (_selected is not null && IsTypeHidden(_selected)) _selected = null;
+        _hover = null;
+        Rebuild();
+    }
+
+    bool IsTypeHidden(RepoNode n) =>
+        _hiddenTypes.Count > 0 && !n.IsFolder && n.Bug is null && n != _typePeek && _hiddenTypes.Contains(FileTypes.Of(n));
+
     public void Reveal(RepoNode node, bool center)
     {
         bool changed = false;
+        if (node != _typePeek && _hiddenTypes.Count > 0 && !node.IsFolder && _hiddenTypes.Contains(FileTypes.Of(node)))
+        {
+            _typePeek = node;
+            changed = true;
+        }
         if (node.GraphHidden) { node.GraphHidden = false; changed = true; }
         foreach (var a in node.Ancestors())
         {

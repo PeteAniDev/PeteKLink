@@ -13,3 +13,4 @@
 - **Bug matching is a heuristic:** a backtick mention links to at most 3 files with that name or stem; a more common name links to nothing. Short code names can match an unrelated file (e.g. `ff.sheet` matches any `ff.*`).
 - **Two BUGS.md entries with the same first line:** rename/link finds an entry by its first line, so it would edit the first of the two.
 - **Bug overlay uses the working tree's BUGS.md** even when the current version is an older commit, so links to files missing from that version are dropped.
+- **File types panel clicks untested by hand:** the checkboxes, right-click 'only this type', Show all / Hide all and collapsing were not clicked; hiding was checked through the same code path (--hide-types) as rendered images. The panel can cover the right edge of the graph; collapse it if so.

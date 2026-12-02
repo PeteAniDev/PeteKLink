@@ -440,11 +440,65 @@
                                 </Popup>
                             </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Style="{StaticResource DefaultButton}" Content="Fit" Click="Fit_Click" ToolTip="Fit the graph to the view (F)"/>
                                 <Button Style="{StaticResource DefaultButton}" Content="Expand changes" Margin="6,0,0,0" Click="ExpandChanges_Click"
                                         ToolTip="Open every folder that contains changes"/>
                                 <Button Style="{StaticResource DefaultButton}" Content="Collapse all" Margin="6,0,0,0" Click="CollapseAll_Click"/>
+                            </StackPanel>
+
+                            <!-- file types: show or hide files by extension -->
+                            <Border HorizontalAlignment="Right" Width="210" Margin="0,8,0,0" Background="#F2FFFFFF"
+                                    BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
+                                    Visibility="{Binding Root, Converter={StaticResource NullToVis}}">
+                                <StackPanel>
+                                    <ToggleButton IsChecked="{Binding FileTypesPanelOpen}" Cursor="Hand" Background="Transparent"
+                                                  BorderThickness="0" FocusVisualStyle="{x:Null}"
+                                                  ToolTip="Show or hide files in the graph by extension">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Grid Background="Transparent" Margin="10,6">
+                                                    <TextBlock Text="{Binding FileTypesHeader}" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE70D;"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="Chevron" Property="Text" Value="&#xE70E;"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <StackPanel Visibility="{Binding FileTypesPanelOpen, Converter={StaticResource BoolToVis}}">
+                                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,1" Padding="10,3">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Style="{StaticResource LinkButton}" Content="Show all" Click="FileTypesAll_Click"/>
+                                                <Button Style="{StaticResource LinkButton}" Content="Hide all" Margin="12,0,0,0" Click="FileTypesNone_Click"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                                            <ItemsControl ItemsSource="{Binding FileTypes}" Margin="0,3">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding IsShown}" Click="FileType_Click" Margin="10,2,10,2"
+                                                                  HorizontalContentAlignment="Stretch" ToolTip="Right-click: show only this type"
+                                                                  MouseRightButtonUp="FileType_RightClick">
+                                                            <Grid Width="150">
+                                                                <TextBlock Text="{Binding Extension}" TextTrimming="CharacterEllipsis" Margin="0,0,40,0"/>
+                                                                <TextBlock Text="{Binding CountText}" HorizontalAlignment="Right"
+                                                                           Foreground="{StaticResource TextMutedBrush}"/>
+                                                            </Grid>
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                             </StackPanel>
 
                             <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,7"

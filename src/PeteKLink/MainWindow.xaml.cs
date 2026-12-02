@@ -388,6 +388,10 @@ public partial class MainWindow : Window
             Graph.SetBugs(_vm.VisibleBugs);
             if (_vm.SelectedBug is BugEntry selected && _vm.VisibleBugs.Contains(selected)) Graph.SelectedNode = selected.GraphNode;
         }
+        else if (e.PropertyName == nameof(MainViewModel.HiddenFileTypes))
+        {
+            Graph.SetHiddenTypes(_vm.HiddenFileTypes);
+        }
         else if (e.PropertyName is nameof(MainViewModel.Bugs))
         {
             UpdateBugStatusControls();
@@ -551,6 +555,18 @@ public partial class MainWindow : Window
     // ------------------------------------------------------------------ graph
 
     void Fit_Click(object sender, RoutedEventArgs e) => Graph.FitToView();
+
+    void FileType_Click(object sender, RoutedEventArgs e) => _vm.ApplyFileTypes();
+    void FileTypesAll_Click(object sender, RoutedEventArgs e) => _vm.SetAllFileTypesShown(true);
+    void FileTypesNone_Click(object sender, RoutedEventArgs e) => _vm.SetAllFileTypesShown(false);
+
+    void FileType_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FileTypeItem only) return;
+        foreach (var t in _vm.FileTypes) t.IsShown = t == only;
+        _vm.ApplyFileTypes();
+        e.Handled = true;
+    }
     void ExpandChanges_Click(object sender, RoutedEventArgs e) => Graph.ExpandChanged();
     void CollapseAll_Click(object sender, RoutedEventArgs e) => Graph.CollapseAll();
 
@@ -767,6 +783,12 @@ public partial class MainWindow : Window
             var compared = Find(_vm.ComparedVersions, _options.Compare) ?? _vm.ComparedVersion;
             await _vm.SetVersionsAsync(current, compared);
 
+            if (_options.HideTypes is string types)
+            {
+                var set = types.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                foreach (var t in _vm.FileTypes) t.IsShown = !set.Contains(t.Extension, StringComparer.OrdinalIgnoreCase);
+                _vm.ApplyFileTypes();
+            }
             if (_options.Expand == "all") Graph.ExpandAll();
             else if (_options.Expand == "changes") Graph.ExpandChanged();
             foreach (var hide in _options.Hide)

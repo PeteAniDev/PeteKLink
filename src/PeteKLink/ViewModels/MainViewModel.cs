@@ -317,6 +317,7 @@ public sealed class MainViewModel : ObservableObject
             }
 
             var selectedPath = SelectedNode?.Path;
+            LoadFileTypes(root);
             Root = root;
             ChangedFileCount = changesTask.Result.Count;
             ChangeSummary = compared.IsNone
@@ -381,6 +382,76 @@ public sealed class MainViewModel : ObservableObject
         _settings.HideGitignoreFiles = hide;
         SaveSettings();
         if (Root is not null) SetGitignoreHidden(Root, hide);
+    }
+
+    // ------------------------------------------------------------------ file types (graph filter)
+
+    public ObservableCollection<FileTypeItem> FileTypes { get; } = new();
+
+    IReadOnlyList<string> _hiddenFileTypes = Array.Empty<string>();
+    /// <summary>The types hidden from the graph in this repository.</summary>
+    public IReadOnlyList<string> HiddenFileTypes { get => _hiddenFileTypes; private set => Set(ref _hiddenFileTypes, value); }
+
+    string _fileTypesHeader = "File types";
+    public string FileTypesHeader { get => _fileTypesHeader; private set => Set(ref _fileTypesHeader, value); }
+
+    public bool FileTypesPanelOpen
+    {
+        get => _settings.FileTypesPanelOpen;
+        set
+        {
+            if (_settings.FileTypesPanelOpen == value) return;
+            _settings.FileTypesPanelOpen = value;
+            SaveSettings();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Lists the file types of this tree (most files first), keeping the repository's hidden ones hidden.</summary>
+    void LoadFileTypes(RepoNode root)
+    {
+        var key = Repo?.Root ?? "";
+        var hidden = new HashSet<string>(
+            _settings.HiddenFileTypes.TryGetValue(key, out var saved) ? saved : new List<string>(), StringComparer.OrdinalIgnoreCase);
+        var counts = root.SelfAndDescendants()
+            .Where(n => !n.IsFolder)
+            .GroupBy(Models.FileTypes.Of, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new FileTypeItem(g.Key, g.Count()) { IsShown = !hidden.Contains(g.Key) })
+            .OrderByDescending(t => t.Count)
+            .ThenBy(t => t.Extension, StringComparer.OrdinalIgnoreCase);
+        FileTypes.Clear();
+        foreach (var t in counts) FileTypes.Add(t);
+        // Keep types that are hidden but absent from this version, so they stay hidden when they come back.
+        HiddenFileTypes = hidden.OrderBy(h => h).ToList();
+        UpdateFileTypesHeader();
+    }
+
+    /// <summary>Call after changing <see cref="FileTypeItem.IsShown"/> on rows.</summary>
+    public void ApplyFileTypes()
+    {
+        var key = Repo?.Root;
+        if (key is null) return;
+        var listed = new HashSet<string>(FileTypes.Select(t => t.Extension), StringComparer.OrdinalIgnoreCase);
+        var hidden = HiddenFileTypes.Where(h => !listed.Contains(h))
+            .Concat(FileTypes.Where(t => !t.IsShown).Select(t => t.Extension))
+            .OrderBy(h => h).ToList();
+        if (hidden.Count == 0) _settings.HiddenFileTypes.Remove(key);
+        else _settings.HiddenFileTypes[key] = hidden;
+        SaveSettings();
+        HiddenFileTypes = hidden;
+        UpdateFileTypesHeader();
+    }
+
+    public void SetAllFileTypesShown(bool shown)
+    {
+        foreach (var t in FileTypes) t.IsShown = shown;
+        ApplyFileTypes();
+    }
+
+    void UpdateFileTypesHeader()
+    {
+        int hiddenCount = FileTypes.Count(t => !t.IsShown);
+        FileTypesHeader = hiddenCount == 0 ? $"File types ({FileTypes.Count})" : $"File types ({hiddenCount} of {FileTypes.Count} hidden)";
     }
 
     // ------------------------------------------------------------------ bug overlay (BUGS.md)

@@ -12,6 +12,9 @@ public sealed class AppSettings
     public bool ShowOpenBugs { get; set; } = true;
     public bool ShowFixedBugs { get; set; }
     public bool ShowIgnoredBugs { get; set; }
+    /// <summary>File types hidden from the graph, per repository root.</summary>
+    public Dictionary<string, List<string>> HiddenFileTypes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool FileTypesPanelOpen { get; set; } = true;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

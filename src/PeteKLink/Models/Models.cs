@@ -26,6 +26,9 @@ public sealed class VersionRef : IEquatable<VersionRef>
     public bool IsNone => Kind == VersionKind.None;
     public bool IsWorkingTree => Kind == VersionKind.WorkingTree;
 
+    /// <summary>Branches, remote branches and tags open their commit history in the version picker.</summary>
+    public bool HasHistory => Kind is VersionKind.Branch or VersionKind.Remote or VersionKind.Tag;
+
     public string Group => Kind switch
     {
         VersionKind.Branch => "Branches",

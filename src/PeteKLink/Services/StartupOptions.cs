@@ -3,7 +3,7 @@ namespace PeteKLink.Services;
 /// <summary>
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
-/// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--expand changes|all] [--fit] [--size 1400x860]</c>
+/// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]</c>
 /// </summary>
 public sealed class StartupOptions
 {
@@ -16,6 +16,8 @@ public sealed class StartupOptions
     public string? Compare { get; private set; }
     public string? Current { get; private set; }
     public List<string> Hide { get; } = new();
+    /// <summary>Also render the version picker: "-" for step 1, or a branch name for its commit list.</summary>
+    public string? Picker { get; private set; }
     public string? Expand { get; private set; }
     public bool Fit { get; private set; }
     public int Width { get; private set; } = 1400;
@@ -39,6 +41,7 @@ public sealed class StartupOptions
                 case "--compare": o.Compare = Next(); break;
                 case "--current": o.Current = Next(); break;
                 case "--hide": o.Hide.Add(Next()); break;
+                case "--picker": o.Picker = Next(); break;
                 case "--expand": o.Expand = Next(); break;
                 case "--fit": o.Fit = true; break;
                 case "--size":

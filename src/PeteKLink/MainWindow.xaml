@@ -90,33 +90,6 @@
             </Grid>
         </DataTemplate>
 
-        <!-- An entry of the version pickers. -->
-        <DataTemplate x:Key="VersionTemplate" DataType="{x:Type m:VersionRef}">
-            <Grid Margin="10,5">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="22"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" Foreground="{StaticResource TextSecondaryBrush}"
-                           VerticalAlignment="Top" Margin="0,2,0,0"/>
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" Visibility="{Binding Detail, Converter={StaticResource NullToVis}}"/>
-                </StackPanel>
-            </Grid>
-        </DataTemplate>
-
-        <GroupStyle x:Key="VersionGroupStyle">
-            <GroupStyle.HeaderTemplate>
-                <DataTemplate>
-                    <Border Background="{StaticResource BoxBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1">
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11" Margin="10,4"
-                                   Foreground="{StaticResource TextSecondaryBrush}"/>
-                    </Border>
-                </DataTemplate>
-            </GroupStyle.HeaderTemplate>
-        </GroupStyle>
     </Window.Resources>
 
     <Grid x:Name="RootGrid">
@@ -248,27 +221,7 @@
                                Text="{Binding CurrentVersion.Name}" IsEnabled="{Binding HasRepo}"
                                Opened="VersionDropdown_Opened">
                 <c:ToolbarDropdown.PopupContent>
-                    <Grid MaxHeight="480">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource PopupHeader}" Text="Show the repository at"/>
-                        <TextBox x:Name="CurrentVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
-                                 Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
-                        <ListBox x:Name="CurrentVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
-                                 ItemTemplate="{StaticResource VersionTemplate}" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
-                            <ListBox.GroupStyle>
-                                <StaticResource ResourceKey="VersionGroupStyle"/>
-                            </ListBox.GroupStyle>
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource MenuRow}">
-                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="CurrentVersionItem_Click"/>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-                        </ListBox>
-                    </Grid>
+                    <c:VersionPicker x:Name="CurrentPicker" Header="Show the repository at"/>
                 </c:ToolbarDropdown.PopupContent>
             </c:ToolbarDropdown>
 
@@ -277,27 +230,7 @@
                                Text="{Binding ComparedText}" IsEnabled="{Binding HasRepo}"
                                Opened="VersionDropdown_Opened">
                 <c:ToolbarDropdown.PopupContent>
-                    <Grid MaxHeight="480">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource PopupHeader}" Text="Compare the current version with"/>
-                        <TextBox x:Name="ComparedVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
-                                 Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
-                        <ListBox x:Name="ComparedVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
-                                 ItemTemplate="{StaticResource VersionTemplate}" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
-                            <ListBox.GroupStyle>
-                                <StaticResource ResourceKey="VersionGroupStyle"/>
-                            </ListBox.GroupStyle>
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource MenuRow}">
-                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="ComparedVersionItem_Click"/>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-                        </ListBox>
-                    </Grid>
+                    <c:VersionPicker x:Name="ComparedPicker" Header="Compare the current version with"/>
                 </c:ToolbarDropdown.PopupContent>
             </c:ToolbarDropdown>
 

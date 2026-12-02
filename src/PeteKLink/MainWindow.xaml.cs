@@ -20,8 +20,6 @@ public partial class MainWindow : Window
 {
     readonly MainViewModel _vm;
     readonly StartupOptions _options;
-    readonly ICollectionView _currentVersionsView;
-    readonly ICollectionView _comparedVersionsView;
     bool _syncing;
 
     enum SelectionSource { Code, Graph, Tree }
@@ -34,10 +32,7 @@ public partial class MainWindow : Window
         DataContext = vm;
         Icon = CreateAppIcon();
 
-        _currentVersionsView = CreateVersionView(vm.Versions, CurrentVersionFilter);
-        _comparedVersionsView = CreateVersionView(vm.ComparedVersions, ComparedVersionFilter);
-        CurrentVersionList.ItemsSource = _currentVersionsView;
-        ComparedVersionList.ItemsSource = _comparedVersionsView;
+        SetupVersionPickers();
 
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
@@ -246,59 +241,39 @@ public partial class MainWindow : Window
 
     void DismissError_Click(object sender, RoutedEventArgs e) => _vm.Error = null;
 
-    // ------------------------------------------------------------------ versions
+    // ------------------------------------------------------------------ versions (branch first, then a commit in its history)
 
-    static ICollectionView CreateVersionView(object source, TextBox filterBox)
+    void SetupVersionPickers()
     {
-        var view = new CollectionViewSource { Source = source }.View;
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(VersionRef.Group)));
-        view.Filter = o =>
+        CurrentPicker.Versions = _vm.Versions;
+        ComparedPicker.Versions = _vm.ComparedVersions;
+        CurrentPicker.LoadCommits = _vm.GetBranchCommitsAsync;
+        ComparedPicker.LoadCommits = _vm.GetBranchCommitsAsync;
+
+        CurrentPicker.RefPicked += v => _ = PickVersionAsync(current: true, v);
+        ComparedPicker.RefPicked += v => _ = PickVersionAsync(current: false, v);
+        CurrentPicker.CommitPicked += (c, branch) => _ = PickVersionAsync(current: true, _vm.VersionForCommit(c, branch));
+        ComparedPicker.CommitPicked += (c, branch) => _ = PickVersionAsync(current: false, _vm.VersionForCommit(c, branch));
+    }
+
+    async Task PickVersionAsync(bool current, VersionRef version)
+    {
+        if (current)
         {
-            var text = filterBox.Text.Trim();
-            return text.Length == 0 || o is VersionRef v &&
-                (v.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-                 || v.Detail.Contains(text, StringComparison.OrdinalIgnoreCase)
-                 || (v.Ref?.StartsWith(text, StringComparison.OrdinalIgnoreCase) ?? false));
-        };
-        return view;
+            CurrentVersionDropdown.IsOpen = false;
+            await _vm.SetVersionsAsync(version, _vm.ComparedVersion);
+        }
+        else
+        {
+            ComparedVersionDropdown.IsOpen = false;
+            await _vm.SetVersionsAsync(_vm.CurrentVersion, version);
+        }
     }
 
     void VersionDropdown_Opened(object? sender, EventArgs e)
     {
-        if (sender == CurrentVersionDropdown)
-        {
-            CurrentVersionFilter.Text = "";
-            CurrentVersionList.SelectedItem = _vm.CurrentVersion;
-            CurrentVersionList.ScrollIntoView(_vm.CurrentVersion);
-            CurrentVersionFilter.Focus();
-        }
-        else
-        {
-            ComparedVersionFilter.Text = "";
-            ComparedVersionList.SelectedItem = _vm.ComparedVersion;
-            ComparedVersionList.ScrollIntoView(_vm.ComparedVersion);
-            ComparedVersionFilter.Focus();
-        }
-    }
-
-    void VersionFilter_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender == CurrentVersionFilter) _currentVersionsView.Refresh();
-        else _comparedVersionsView.Refresh();
-    }
-
-    async void CurrentVersionItem_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not ListBoxItem { DataContext: VersionRef v }) return;
-        CurrentVersionDropdown.IsOpen = false;
-        await _vm.SetVersionsAsync(v, _vm.ComparedVersion);
-    }
-
-    async void ComparedVersionItem_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not ListBoxItem { DataContext: VersionRef v }) return;
-        ComparedVersionDropdown.IsOpen = false;
-        await _vm.SetVersionsAsync(_vm.CurrentVersion, v);
+        if (sender == CurrentVersionDropdown) CurrentPicker.Reset(_vm.CurrentVersion);
+        else ComparedPicker.Reset(_vm.ComparedVersion);
     }
 
     // ------------------------------------------------------------------ selection sync (graph <-> tree <-> inspector)
@@ -551,12 +526,42 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ snapshot mode (automated checks)
 
+    /// <summary>Renders a version picker (step 1, or step 2 for <paramref name="branch"/>) to &lt;snapshot&gt;-picker.png.</summary>
+    async Task SnapshotPickerAsync(string branch)
+    {
+        var picker = new VersionPicker { Header = "Show the repository at", Versions = _vm.Versions, LoadCommits = _vm.GetBranchCommitsAsync };
+        var frame = new Border { Width = 340, Height = 480, Background = Brushes.White, Child = picker };
+        var host = new Window
+        {
+            Content = frame, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None,
+            ShowActivated = false, ShowInTaskbar = false, Left = -20000, Top = 0,
+        };
+        host.Show();
+        picker.Reset(_vm.CurrentVersion);
+        var target = _vm.Versions.FirstOrDefault(v => v.HasHistory && v.Name == branch);
+        if (target is not null) await picker.ShowBranchAsync(target);
+        await Task.Delay(500);
+        host.UpdateLayout();
+        var bmp = new RenderTargetBitmap((int)frame.ActualWidth, (int)frame.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(frame);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        await using (var fs = File.Create(Path.ChangeExtension(_options.SnapshotPath!, null) + "-picker.png")) encoder.Save(fs);
+        host.Close();
+    }
+
     async Task RunSnapshotAsync()
     {
         try
         {
-            VersionRef? Find(IEnumerable<VersionRef> list, string? name) => name is null ? null : list.FirstOrDefault(x =>
-                string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) || x.Ref == name);
+            VersionRef? Find(IEnumerable<VersionRef> list, string? name)
+            {
+                if (name is null) return null;
+                var v = list.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) || x.Ref == name);
+                if (v is not null) return v;
+                var commit = _vm.Commits.FirstOrDefault(c => c.Hash.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+                return commit is null ? null : _vm.VersionForCommit(commit);
+            }
             var current = Find(_vm.Versions, _options.Current) ?? _vm.CurrentVersion;
             var compared = Find(_vm.ComparedVersions, _options.Compare) ?? _vm.ComparedVersion;
             await _vm.SetVersionsAsync(current, compared);
@@ -576,6 +581,7 @@ public partial class MainWindow : Window
                 HistoryList.SelectedIndex = ci;
             }
             if (_options.CenterTab == "file") CenterTabs.SelectedIndex = 1;
+            if (_options.Picker is string pickerBranch) await SnapshotPickerAsync(pickerBranch);
 
             await Task.Delay(3500);
             if (_options.Fit)

@@ -8,8 +8,8 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 |---|---|
 | **PK / Tools / Settings** | Menus in the title bar: add/remove repositories, refresh, open Explorer or a terminal, graph options |
 | **Current repository** | Switch between added repositories, or add one |
-| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit (the latest 500 commits of all branches are listed; the filter also matches hashes) |
-| **Compared version** | What the current version is compared with (default: HEAD). Changed files and folders are colored |
+| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit. Pick a branch (or tag / remote branch) first, then **Latest on &lt;branch&gt;** or a commit from its history (filter by message, hash or author; ← goes back) |
+| **Compared version** | What the current version is compared with (default: HEAD), picked the same way. Changed files and folders are colored |
 | **Refresh** | Reloads the repository (F5) |
 | **Directory** tab | The file tree, with a filter and a "changed only" toggle |
 | **History** tab | Commit history of the current version. Right-click a commit to view it, compare with it, or see its changes |
@@ -39,5 +39,5 @@ Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%
 
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--expand changes|all] [--fit] [--size 1400x860]`
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]`
 renders the window to a PNG off-screen and exits, without touching settings.

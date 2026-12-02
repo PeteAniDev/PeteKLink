@@ -8,7 +8,7 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 |---|---|
 | **PK / Tools / Settings** | Menus in the title bar: add/remove repositories, refresh, open Explorer or a terminal, graph options |
 | **Current repository** | Switch between added repositories, or add one |
-| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit. Pick a branch (or tag / remote branch) first, then **Latest on &lt;branch&gt;** or a commit from its history (filter by message, hash or author; â† goes back) |
+| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit. Pick a branch (or tag / remote branch) first, then **Latest on &lt;branch&gt;** or a commit from its history (filter by message, hash or author; ← goes back) |
 | **Compared version** | What the current version is compared with (default: HEAD), picked the same way. Changed files and folders are colored |
 | **Refresh** | Reloads the repository (F5) |
 | **Directory** tab | The file tree, with a filter and a "changed only" toggle |
@@ -29,9 +29,17 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 
 The **Bugs (N)** button at the top left of the Graph View (off by default) draws each bug in the repository's `BUGS.md` as a diamond: red = open, green = fixed, grey = ignored. The dropdown next to it chooses which statuses to show (Open only by default). A bug's status comes from the `##` section it is under: *Open*, *Fixed* (fixed, resolved, closed, done) or *Ignored* (ignored, won't fix, not a bug). Two layouts are read: `### 2026-11-26: Title` entries under `##` sections, or top-level `- **Title** text` bullets.
 
-- **Links:** a bug connects to the files and folders it names in backticks, shown dashed (*mentioned*). Paths, file names, and code names like `PPLaser.Start` (matched to `PPLaser.*`) all count. Unity `.meta` files are skipped. To link something yourself, **Ctrl+drag** from the bug to a node or back, or right-click a file or folder and choose **Link to bug**. This adds it to the bug's `**Related:**` line in BUGS.md, and the link is drawn solid (*linked*). Remove it with the Ã— in the Inspector, or by clicking the bug again in **Link to bug**. A file inside a collapsed folder links to that folder.
+- **Links:** a bug connects to the files and folders it names in backticks, shown dashed (*mentioned*). Paths, file names, and code names like `PPLaser.Start` (matched to `PPLaser.*`) all count. Unity `.meta` files are skipped. To link something yourself, **Ctrl+drag** from the bug to a node or back, or right-click a file or folder and choose **Link to bug**. This adds it to the bug's `**Related:**` line in BUGS.md, and the link is drawn solid (*linked*). Remove it with the × in the Inspector, or by clicking the bug again in **Link to bug**. A file inside a collapsed folder links to that folder.
 - **Rename:** select a bug and edit its name in the Inspector, then press Enter or **Rename**. Esc undoes. Right-click > Rename, F2 or a double-click also starts a rename. Only the title in BUGS.md changes; the date and the rest of the entry stay.
 - Edits re-read BUGS.md first, so changes made in an editor in the meantime are kept.
+
+### Notes overlay (CLAUDE.md)
+
+The **Notes (N)** button next to Bugs (off by default) reads every `CLAUDE.md` in the current version: the root one and any in subfolders. Notes are read-only; nothing is written to CLAUDE.md.
+
+- **Section notes:** each `##` / `###` section is a yellow square, linked (dotted) to the files and folders it names in backticks, with the same matching as bugs. Code blocks are left out. A nested CLAUDE.md's sections also link to its folder, and its paths are read relative to that folder. A section that names no file hangs off its CLAUDE.md. The `#` title becomes a note only if it names files.
+- **File descriptions:** a tree-shaped code block (a "Layout" with lines like `SlimeManager.cs   owns all GPU buffers`) gives each listed file or folder its description. Indentation nests names under `folder/` lines. Text after two or more spaces is the description, and `A, B` or `A + B` share one description. These files get a small yellow dot. Selecting one shows the description in the Inspector's **NOTES** section, along with the sections that mention it (click one to open it).
+- Selecting a note shows its heading path, source line, related files and text. Double-click (or right-click > Open CLAUDE.md) opens the file.
 
 ## Build and run
 

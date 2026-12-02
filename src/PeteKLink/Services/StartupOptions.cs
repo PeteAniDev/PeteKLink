@@ -4,7 +4,7 @@ namespace PeteKLink.Services;
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .a,.b]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .a,.b] [--notes] [--note N]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -30,6 +30,8 @@ public sealed class StartupOptions
     public string? UnlinkBug { get; private set; }
     /// <summary>Hide these file types in the graph (comma separated, e.g. ".meta,.png").</summary>
     public string? HideTypes { get; private set; }
+    public bool Notes { get; private set; }
+    public int? NoteIndex { get; private set; }
     public int Width { get; private set; } = 1400;
     public int Height { get; private set; } = 860;
 
@@ -60,6 +62,8 @@ public sealed class StartupOptions
                 case "--link-bug": o.LinkBug = Next(); break;
                 case "--unlink-bug": o.UnlinkBug = Next(); break;
                 case "--hide-types": o.HideTypes = Next(); break;
+                case "--notes": o.Notes = true; break;
+                case "--note": o.Notes = true; o.NoteIndex = int.TryParse(Next(), out var ni) ? ni : null; break;
                 case "--size":
                     var parts = Next().Split('x');
                     if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))

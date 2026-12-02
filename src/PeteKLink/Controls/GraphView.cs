@@ -66,13 +66,17 @@ public sealed class GraphView : FrameworkElement
     static readonly Pen BugLinkHighlightPen = MakeDashed(Palette.Deleted, 2.6, new[] { 3.0, 2.0 });
     static readonly Pen BugLinkManualHighlightPen = MakeDashed(Palette.Deleted, 2.8, new[] { 1.0, 0.0 });
     static readonly Pen LinkingPen = MakeDashed(Palette.Deleted, 2, new[] { 3.0, 2.0 });
+    static readonly Pen NoteLinkPen = MakeDashed(Palette.AmberLine, 1.6, new[] { 1.0, 2.2 });
+    static readonly Pen NoteLinkHighlightPen = MakeDashed(Palette.AmberDark, 2.4, new[] { 1.0, 2.0 });
+    static readonly Pen NoteEdgePen = MakePen(Palette.AmberDark, 2);
     static readonly Dictionary<Brush, Pen> NodePens = new();
     static readonly Dictionary<Brush, Pen> DashedPens = new();
 
     readonly List<RepoNode> _nodes = new();
     readonly List<(RepoNode Parent, RepoNode Child)> _links = new();
     readonly List<(RepoNode Bug, RepoNode Target, bool Manual)> _bugLinks = new();
-    IReadOnlyList<BugEntry> _bugs = Array.Empty<BugEntry>();
+    IReadOnlyList<OverlayItem> _overlay = Array.Empty<OverlayItem>();
+    HashSet<string> _notedPaths = new(StringComparer.Ordinal);
     RepoNode? _linkFrom;
     HashSet<string> _hiddenTypes = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>A file of a hidden type that was selected (e.g. in the Directory tab): shown anyway until another is.</summary>
@@ -190,25 +194,32 @@ public sealed class GraphView : FrameworkElement
         }
     }
 
-    /// <summary>Shows these bugs on top of the directory graph (an empty list turns the overlay off).</summary>
-    public void SetBugs(IReadOnlyList<BugEntry> bugs)
+    /// <summary>Shows these bugs and notes on top of the directory graph (an empty list turns the overlay off).</summary>
+    public void SetOverlay(IReadOnlyList<OverlayItem> items)
     {
-        _bugs = bugs;
-        if (_selected?.Bug is not null && !bugs.Contains(_selected.Bug)) _selected = null;
-        if (_hover?.Bug is not null) _hover = null;
+        _overlay = items;
+        if (_selected?.Overlay is OverlayItem sel && !items.Contains(sel)) _selected = null;
+        if (_hover?.Overlay is not null) _hover = null;
         Rebuild();
+    }
+
+    /// <summary>Files and folders that have CLAUDE.md descriptions: drawn with a small note marker.</summary>
+    public void SetNotedPaths(IEnumerable<string> paths)
+    {
+        _notedPaths = new HashSet<string>(paths, StringComparer.Ordinal);
+        InvalidateVisual();
     }
 
     void CollectBugs(RepoNode root)
     {
-        if (_bugs.Count == 0) return;
+        if (_overlay.Count == 0) return;
         var visible = new HashSet<RepoNode>(_nodes);
         int i = 0;
-        foreach (var bug in _bugs)
+        foreach (var item in _overlay)
         {
-            var g = bug.GraphNode;
+            var g = item.GraphNode;
             var targets = new List<(RepoNode Node, bool Manual)>();
-            foreach (var link in bug.Links)
+            foreach (var link in item.Links)
             {
                 // A file inside a collapsed or hidden folder links to the nearest node that is shown.
                 var n = root.Find(link.Path);
@@ -223,7 +234,7 @@ public sealed class GraphView : FrameworkElement
                     cx = targets.Average(t => t.Node.X);
                     cy = targets.Average(t => t.Node.Y);
                 }
-                double a = 2 * Math.PI * (i + 0.5) / Math.Max(1, _bugs.Count) + _rng.NextDouble() * 0.3;
+                double a = 2 * Math.PI * (i + 0.5) / Math.Max(1, _overlay.Count) + _rng.NextDouble() * 0.3;
                 double d = targets.Count > 0 ? 70 : 220;
                 g.X = cx + Math.Cos(a) * d;
                 g.Y = cy + Math.Sin(a) * d;
@@ -283,7 +294,7 @@ public sealed class GraphView : FrameworkElement
     }
 
     bool IsTypeHidden(RepoNode n) =>
-        _hiddenTypes.Count > 0 && !n.IsFolder && n.Bug is null && n != _typePeek && _hiddenTypes.Contains(FileTypes.Of(n));
+        _hiddenTypes.Count > 0 && !n.IsFolder && n.Overlay is null && n != _typePeek && _hiddenTypes.Contains(FileTypes.Of(n));
 
     public void Reveal(RepoNode node, bool center)
     {
@@ -370,7 +381,7 @@ public sealed class GraphView : FrameworkElement
 
     static double Radius(RepoNode n)
     {
-        if (n.Bug is not null) return 10;
+        if (n.Overlay is not null) return 10;
         if (n.IsRoot) return 12;
         if (!n.IsFolder) return 6.5;
         if (n.GraphExpanded) return 9;
@@ -546,7 +557,9 @@ public sealed class GraphView : FrameworkElement
         foreach (var (b, t, manual) in _bugLinks)
         {
             bool hl = b == _selected || t == _selected;
-            var pen = manual ? (hl ? BugLinkManualHighlightPen : BugLinkManualPen) : (hl ? BugLinkHighlightPen : BugLinkPen);
+            var pen = b.Note is not null
+                ? (hl ? NoteLinkHighlightPen : NoteLinkPen)
+                : manual ? (hl ? BugLinkManualHighlightPen : BugLinkManualPen) : (hl ? BugLinkHighlightPen : BugLinkPen);
             dc.DrawLine(pen, new Point(b.X, b.Y), new Point(t.X, t.Y));
         }
 
@@ -564,6 +577,16 @@ public sealed class GraphView : FrameworkElement
     {
         double r = Radius(n);
         var center = new Point(n.X, n.Y);
+        if (n.Note is not null)
+        {
+            if (n == _selected) dc.DrawRoundedRectangle(null, SelectPen, Square(center, r + 5), 4, 4);
+            else if (n == _hover) dc.DrawRoundedRectangle(null, HoverPen, Square(center, r + 4), 4, 4);
+            dc.DrawRoundedRectangle(Palette.Amber, NoteEdgePen, Square(center, r), 3, 3);
+            // three text lines
+            for (int k = -1; k <= 1; k++)
+                dc.DrawLine(NoteTextPen, new Point(center.X - r * 0.5, center.Y + k * r * 0.4), new Point(center.X + r * 0.5, center.Y + k * r * 0.4));
+            return;
+        }
         if (n.Bug is BugEntry bug)
         {
             var (bugFill, edge) = bug.Status switch
@@ -588,7 +611,14 @@ public sealed class GraphView : FrameworkElement
 
         DrawShape(dc, fill, pen, center, r, hexagon);
         if (n.IsRoot) dc.DrawEllipse(stroke, null, center, r * 0.38, r * 0.38);
+        if (_notedPaths.Count > 0 && _notedPaths.Contains(n.Path))
+            dc.DrawEllipse(Palette.Amber, NoteDotPen, new Point(n.X + r * 0.78, n.Y - r * 0.78), 3.6, 3.6);
     }
+
+    static readonly Pen NoteTextPen = MakePen(Palette.AmberDark, 1.2);
+    static readonly Pen NoteDotPen = MakePen(Palette.AmberDark, 1.2);
+
+    static Rect Square(Point c, double r) => new(c.X - r * 0.9, c.Y - r * 0.9, r * 1.8, r * 1.8);
 
     static Geometry Diamond(Point c, double r)
     {
@@ -640,7 +670,7 @@ public sealed class GraphView : FrameworkElement
         bool showAll = _zoom >= 0.45;
         foreach (var n in _nodes)
         {
-            bool important = n.IsFolder || n.Bug is not null || n == _selected || n == _hover;
+            bool important = n.IsFolder || n.Overlay is not null || n == _selected || n == _hover;
             if (!showAll && !important) continue;
             if (_zoom < 0.22 && n != _selected && n != _hover && !n.IsRoot) continue;
 
@@ -657,10 +687,10 @@ public sealed class GraphView : FrameworkElement
 
     static FormattedText GetLabel(RepoNode n, double dpi)
     {
-        string name = n.Bug?.DisplayTitle ?? n.Name;
+        string name = n.Overlay?.DisplayTitle ?? n.Name;
         string suffix = n.IsFolder && !n.GraphExpanded ? $"  {n.FileCount:N0}" : "";
         if (n.Label is not null && n.LabelDpi == dpi && n.Label.Text == name + suffix) return n.Label;
-        var brush = n.Bug?.Status switch
+        var brush = n.Note is not null ? Palette.AmberDark : n.Bug?.Status switch
         {
             BugStatus.Open => Palette.DeletedDark,
             BugStatus.Fixed => Palette.AddedDark,
@@ -668,7 +698,7 @@ public sealed class GraphView : FrameworkElement
             _ => n.Change == ChangeKind.Deleted ? Palette.Deleted : Palette.Text,
         };
         var ft = new FormattedText(name + suffix, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            n.IsFolder || n.Bug is not null ? LabelFaceBold : LabelFace, 12, brush, dpi);
+            n.IsFolder || n.Overlay is not null ? LabelFaceBold : LabelFace, 12, brush, dpi);
         if (suffix.Length > 0)
         {
             ft.SetForegroundBrush(Palette.TextMuted, name.Length, suffix.Length);
@@ -731,7 +761,7 @@ public sealed class GraphView : FrameworkElement
             e.Handled = true;
             return;
         }
-        if (hit is not null && _bugs.Count > 0 && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        if (hit is not null && hit.Note is null && _overlay.Any(o => o is BugEntry) && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             // Ctrl+drag between a bug and a file/folder links them.
             _linkFrom = hit;
@@ -808,8 +838,8 @@ public sealed class GraphView : FrameworkElement
             var to = HitTest(e.GetPosition(this));
             if (to is not null && to != from)
             {
-                if (from.Bug is not null && to.Bug is null) BugLinkRequested?.Invoke(from.Bug, to);
-                else if (from.Bug is null && to.Bug is not null) BugLinkRequested?.Invoke(to.Bug, from);
+                if (from.Bug is not null && to.Overlay is null) BugLinkRequested?.Invoke(from.Bug, to);
+                else if (from.Overlay is null && to.Bug is not null) BugLinkRequested?.Invoke(to.Bug, from);
             }
             InvalidateVisual();
             e.Handled = true;

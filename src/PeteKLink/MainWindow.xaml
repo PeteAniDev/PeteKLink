@@ -407,8 +407,8 @@
                             <c:GraphView x:Name="Graph" Root="{Binding Root}"/>
 
                             <!-- bug overlay: toggle + which statuses to show -->
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
-                                        IsEnabled="{Binding HasBugFile}">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10">
+                            <StackPanel Orientation="Horizontal" IsEnabled="{Binding HasBugFile}">
                                 <ToggleButton x:Name="BugsToggle" Style="{StaticResource DefaultButton}" IsChecked="{Binding ShowBugs}"
                                               ToolTip="Show the bugs in BUGS.md on the graph. Ctrl+drag from a bug to a file or folder to link them.">
                                     <StackPanel Orientation="Horizontal">
@@ -438,6 +438,17 @@
                                         </StackPanel>
                                     </Border>
                                 </Popup>
+                            </StackPanel>
+                                <ToggleButton Style="{StaticResource DefaultButton}" Margin="10,0,0,0" IsChecked="{Binding ShowNotes}"
+                                              IsEnabled="{Binding HasNotes}"
+                                              ToolTip="Show the sections of CLAUDE.md as notes linked to the files they mention. Files described in a Layout block get a yellow dot.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="11" Height="11" CornerRadius="2" Background="{StaticResource NoteBrush}"
+                                                BorderBrush="{StaticResource NoteDarkBrush}" BorderThickness="1.2" Margin="0,0,6,0"
+                                                VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding NotesButtonText}"/>
+                                    </StackPanel>
+                                </ToggleButton>
                             </StackPanel>
 
                             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
@@ -540,6 +551,17 @@
                                         <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D73A49" StrokeThickness="1.6" VerticalAlignment="Center"/>
                                         <TextBlock Text="linked" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                                                Visibility="{Binding ShowNotes, Converter={StaticResource BoolToVis}}">
+                                        <Border Width="11" Height="11" CornerRadius="2" Background="#F9C513" BorderBrush="#8A6100"
+                                                BorderThickness="1.2" VerticalAlignment="Center"/>
+                                        <TextBlock Text="CLAUDE.md note" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Ellipse Width="8" Height="8" Fill="#F9C513" Stroke="#8A6100" StrokeThickness="1" VerticalAlignment="Center"/>
+                                        <TextBlock Text="has a description" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D4A72C" StrokeThickness="1.6" StrokeDashArray="0.6 1.6"
+                                              StrokeDashCap="Round" VerticalAlignment="Center"/>
+                                        <TextBlock Text="mentions" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -615,7 +637,7 @@
                     <TextBlock Text="Inspector" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0"/>
                 </Border>
 
-                <TextBlock Grid.Row="1" Text="Select a file, a folder, a commit or a bug to see its details here."
+                <TextBlock Grid.Row="1" Text="Select a file, a folder, a commit, a bug or a note to see its details here."
                            Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="14"
                            Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=None}"/>
 
@@ -662,6 +684,36 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <StackPanel Visibility="{Binding HasNodeNotes, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="NOTES (CLAUDE.md)"/>
+                            <ItemsControl ItemsSource="{Binding NodeFileNotes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource NoteBgBrush}" BorderBrush="{StaticResource NoteBrush}"
+                                                BorderThickness="3,0,0,0" Padding="8,5" Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                                <TextBlock FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0">
+                                                    <Run Text="{Binding SourcePath, Mode=OneWay}"/><Run Text=" › "/><Run Text="{Binding Section, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding NodeNoteSections}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                            <TextBlock Text="Mentioned in " Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <Button Style="{StaticResource LinkButton}" Content="{Binding DisplayTitle}" Click="NodeNoteSection_Click"
+                                                    ToolTip="{Binding HeadingPath}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
                         <TextBlock Style="{StaticResource SectionHeader}" Text="LAST COMMIT"/>
                         <TextBlock Text="{Binding LastCommitText}" TextWrapping="Wrap" LineHeight="18"/>
 
@@ -676,6 +728,49 @@
                                     ToolTip="Open with the default app (working tree only)"/>
                             <Button Style="{StaticResource DefaultButton}" Content="Show in Explorer" Margin="0,0,6,6"
                                     Click="InspectorExplorer_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Note inspector (a CLAUDE.md section) -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Note}">
+                    <StackPanel Margin="14,12">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="14" Height="14" CornerRadius="2" Background="{StaticResource NoteBrush}"
+                                    BorderBrush="{StaticResource NoteDarkBrush}" BorderThickness="1.4" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Note" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding SelectedNote.SourceText}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding SelectedNote.Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                        <TextBlock Text="{Binding SelectedNote.HeadingPath}" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"
+                                   FontSize="11" Margin="0,2,0,0"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="RELATED FILES"/>
+                        <TextBlock x:Name="NoteNoLinksText" Text="This section doesn't name any file of this version."
+                                   Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"/>
+                        <ItemsControl ItemsSource="{Binding SelectedNote.Links}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,3">
+                                        <Button Style="{StaticResource LinkButton}" Content="{Binding Name}" HorizontalAlignment="Left"
+                                                Click="BugLinkOpen_Click" ToolTip="{Binding Path}"/>
+                                        <TextBlock Text="{Binding Folder}" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="TEXT"/>
+                        <TextBox Text="{Binding SelectedNote.DisplayBody, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
+                                 BorderThickness="0" Background="Transparent" Padding="0" Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="ACTIONS"/>
+                        <WrapPanel>
+                            <Button Style="{StaticResource DefaultButton}" Content="Open CLAUDE.md" Margin="0,0,6,6" Click="OpenNoteFile_Click"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Show in graph" Margin="0,0,6,6" Click="NoteShowInGraph_Click"/>
                         </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>

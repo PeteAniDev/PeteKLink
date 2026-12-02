@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         Graph.NodeClicked += (_, node) =>
         {
             if (node.Bug is BugEntry bug) SelectBug(bug);
+            else if (node.Note is NoteSection note) SelectNote(note);
             else _ = SelectNodeAsync(node, SelectionSource.Graph);
         };
         Graph.NodeActivated += (_, node) =>
@@ -49,12 +50,18 @@ public partial class MainWindow : Window
                 BeginRenameBug(bug);
                 return;
             }
+            if (node.Note is NoteSection activated)
+            {
+                OpenNoteFile(activated);
+                return;
+            }
             _ = SelectNodeAsync(node, SelectionSource.Graph);
             CenterTabs.SelectedIndex = 1;
         };
         Graph.NodeContextRequested += (_, node) =>
         {
             if (node.Bug is BugEntry bug) ShowBugMenu(bug);
+            else if (node.Note is NoteSection note) ShowNoteMenu(note);
             else ShowNodeMenu(node);
         };
         Graph.BugLinkRequested += (bug, node) => _ = ToggleBugLinkAsync(bug, node, forceLink: true);
@@ -368,7 +375,7 @@ public partial class MainWindow : Window
         }
         else if (e.PropertyName == nameof(MainViewModel.SelectedNode) && _vm.SelectedNode is null)
         {
-            if (Graph.SelectedNode?.Bug is null) Graph.SelectedNode = null;
+            if (Graph.SelectedNode?.Overlay is null) Graph.SelectedNode = null;
         }
         else if (e.PropertyName == nameof(MainViewModel.SelectedBug))
         {
@@ -383,10 +390,27 @@ public partial class MainWindow : Window
                 Graph.SelectedNode = null;
             }
         }
-        else if (e.PropertyName == nameof(MainViewModel.VisibleBugs))
+        else if (e.PropertyName is nameof(MainViewModel.VisibleBugs) or nameof(MainViewModel.VisibleNotes))
         {
-            Graph.SetBugs(_vm.VisibleBugs);
+            Graph.SetOverlay(_vm.VisibleBugs.Concat<OverlayItem>(_vm.VisibleNotes).ToList());
             if (_vm.SelectedBug is BugEntry selected && _vm.VisibleBugs.Contains(selected)) Graph.SelectedNode = selected.GraphNode;
+            if (_vm.SelectedNote is NoteSection selNote && _vm.VisibleNotes.Contains(selNote)) Graph.SelectedNode = selNote.GraphNode;
+        }
+        else if (e.PropertyName == nameof(MainViewModel.NotedPaths))
+        {
+            Graph.SetNotedPaths(_vm.NotedPaths);
+        }
+        else if (e.PropertyName == nameof(MainViewModel.SelectedNote))
+        {
+            if (_vm.SelectedNote is NoteSection note)
+            {
+                Graph.SelectedNode = note.GraphNode;
+                NoteNoLinksText.Visibility = note.Links.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else if (Graph.SelectedNode?.Note is not null)
+            {
+                Graph.SelectedNode = null;
+            }
         }
         else if (e.PropertyName == nameof(MainViewModel.HiddenFileTypes))
         {
@@ -396,6 +420,58 @@ public partial class MainWindow : Window
         {
             UpdateBugStatusControls();
         }
+    }
+
+    // ------------------------------------------------------------------ notes overlay (CLAUDE.md, read-only)
+
+    void SelectNote(NoteSection note)
+    {
+        if (_vm.SelectedNode is RepoNode previous) previous.IsTreeSelected = false;
+        _vm.SelectNote(note);
+    }
+
+    void OpenNoteFile(NoteSection note)
+    {
+        if (_vm.NoteFullPath(note) is string path && File.Exists(path))
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        else
+            _vm.Error = $"\"{note.SourcePath}\" is not in the working tree.";
+    }
+
+    void OpenNoteFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedNote is NoteSection note) OpenNoteFile(note);
+    }
+
+    void NoteShowInGraph_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedNote is not NoteSection note) return;
+        CenterTabs.SelectedIndex = 0;
+        if (!_vm.ShowNotes) _vm.ShowNotes = true;
+        Graph.SelectedNode = note.GraphNode;
+        Graph.CenterOn(note.GraphNode, onlyIfOutside: false);
+    }
+
+    void NodeNoteSection_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is NoteSection note) SelectNote(note);
+    }
+
+    void ShowNoteMenu(NoteSection note)
+    {
+        SelectNote(note);
+        var menu = new ContextMenu { PlacementTarget = Graph, Placement = PlacementMode.MousePoint };
+        void Add(string header, Action action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("_Open CLAUDE.md", () => OpenNoteFile(note));
+        menu.Items.Add(new Separator());
+        Add("Copy _title", () => CopyText(note.Title));
+        Add("Copy te_xt", () => CopyText(note.Body));
+        menu.IsOpen = true;
     }
 
     // ------------------------------------------------------------------ bug overlay
@@ -482,15 +558,15 @@ public partial class MainWindow : Window
 
     void BugLinkOpen_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is BugLink link && _vm.Root?.Find(link.Path) is RepoNode node)
+        if ((sender as FrameworkElement)?.DataContext is OverlayLink link && _vm.Root?.Find(link.Path) is RepoNode node)
             _ = SelectNodeAsync(node, SelectionSource.Code);
-        else if ((sender as FrameworkElement)?.DataContext is BugLink missing)
+        else if ((sender as FrameworkElement)?.DataContext is OverlayLink missing)
             _vm.Error = $"\"{missing.Path}\" is not in this version of the repository.";
     }
 
     async void BugUnlink_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is BugLink link && _vm.SelectedBug is BugEntry bug)
+        if ((sender as FrameworkElement)?.DataContext is OverlayLink link && _vm.SelectedBug is BugEntry bug)
             await _vm.UnlinkBugAsync(bug, link.Path);
     }
 
@@ -803,6 +879,11 @@ public partial class MainWindow : Window
                     _vm.SetBugStatusShown(status, bugStatuses.Contains(status.ToString(), StringComparison.OrdinalIgnoreCase));
                 _vm.ShowBugs = true;
                 UpdateBugStatusControls();
+            }
+            if (_options.Notes)
+            {
+                _vm.ShowNotes = true;
+                if (_options.NoteIndex is int ni && ni < _vm.Notes.Count) SelectNote(_vm.Notes[ni]);
             }
             if (_options.BugIndex is int bi && bi < _vm.Bugs.Count)
             {

@@ -5,7 +5,7 @@ using PeteKLink.Services;
 
 namespace PeteKLink.ViewModels;
 
-public enum InspectorKind { None, Node, Commit, Bug }
+public enum InspectorKind { None, Node, Commit, Bug, Note }
 
 public sealed class MainViewModel : ObservableObject
 {
@@ -328,6 +328,8 @@ public sealed class MainViewModel : ObservableObject
             ApplyFilter();
 
             LoadBugs();
+            await LoadNotesAsync(gen, repo, current, root);
+            if (gen != _treeGen) return;
 
             if (selectedPath is not null)
             {
@@ -454,6 +456,135 @@ public sealed class MainViewModel : ObservableObject
         FileTypesHeader = hiddenCount == 0 ? $"File types ({FileTypes.Count})" : $"File types ({hiddenCount} of {FileTypes.Count} hidden)";
     }
 
+    // ------------------------------------------------------------------ notes overlay (CLAUDE.md)
+
+    public List<NoteSection> Notes { get; private set; } = new();
+
+    IReadOnlyList<NoteSection> _visibleNotes = Array.Empty<NoteSection>();
+    public IReadOnlyList<NoteSection> VisibleNotes { get => _visibleNotes; private set => Set(ref _visibleNotes, value); }
+
+    /// <summary>Layout-block descriptions by repo-relative path.</summary>
+    public Dictionary<string, List<FileNote>> FileNotes { get; private set; } = new();
+
+    IReadOnlyCollection<string> _notedPaths = Array.Empty<string>();
+    /// <summary>Paths that get a note marker in the graph (none while the overlay is off).</summary>
+    public IReadOnlyCollection<string> NotedPaths { get => _notedPaths; private set => Set(ref _notedPaths, value); }
+
+    public List<RepoNode> NoteFiles { get; private set; } = new();
+    public bool HasNotes => NoteFiles.Count > 0;
+
+    string _notesButtonText = "Notes";
+    public string NotesButtonText { get => _notesButtonText; private set => Set(ref _notesButtonText, value); }
+
+    NoteSection? _selectedNote;
+    public NoteSection? SelectedNote { get => _selectedNote; private set => Set(ref _selectedNote, value); }
+
+    /// <summary>For the node Inspector: the selected node's Layout descriptions and the sections that link to it.</summary>
+    public ObservableCollection<FileNote> NodeFileNotes { get; } = new();
+    public ObservableCollection<NoteSection> NodeNoteSections { get; } = new();
+
+    bool _hasNodeNotes;
+    public bool HasNodeNotes { get => _hasNodeNotes; private set => Set(ref _hasNodeNotes, value); }
+
+    public bool ShowNotes
+    {
+        get => _settings.ShowNotes;
+        set
+        {
+            if (_settings.ShowNotes == value) return;
+            _settings.ShowNotes = value;
+            SaveSettings();
+            OnPropertyChanged();
+            UpdateVisibleNotes();
+        }
+    }
+
+    /// <summary>Reads every CLAUDE.md of the current version and links its notes to the tree.</summary>
+    async Task LoadNotesAsync(int gen, GitRepository repo, VersionRef version, RepoNode root)
+    {
+        var files = ClaudeNotes.FindFiles(root);
+        var notes = new List<NoteSection>();
+        var fileNotes = new Dictionary<string, List<FileNote>>(StringComparer.Ordinal);
+        if (files.Count > 0)
+        {
+            var linker = new MentionLinker(root);
+            var old = Notes.GroupBy(n => n.Key).ToDictionary(g => g.Key, g => g.First());
+            foreach (var f in files)
+            {
+                try
+                {
+                    var bytes = await repo.GetFileBytesAsync(version, f.Path);
+                    if (gen != _treeGen) return;
+                    if (bytes is null || !TextDecoder.TryDecode(bytes, out var text)) continue;
+                    var (sectionNotes, descriptions) = ClaudeNotes.Parse(text, f.Path, linker);
+                    foreach (var n in sectionNotes)
+                    {
+                        if (old.TryGetValue(n.Key, out var o) && o.GraphNode.Placed)
+                        {
+                            n.GraphNode.X = o.GraphNode.X;
+                            n.GraphNode.Y = o.GraphNode.Y;
+                            n.GraphNode.Placed = true;
+                        }
+                        notes.Add(n);
+                    }
+                    foreach (var (path, list) in descriptions)
+                    {
+                        if (!fileNotes.TryGetValue(path, out var all)) fileNotes[path] = all = new List<FileNote>();
+                        all.AddRange(list);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Error = $"Could not read {f.Path}: {ex.Message}";
+                }
+            }
+        }
+        NoteFiles = files;
+        Notes = notes;
+        FileNotes = fileNotes;
+        OnPropertyChanged(nameof(Notes));
+        OnPropertyChanged(nameof(HasNotes));
+        NotesButtonText = files.Count == 0 ? "Notes" : $"Notes ({notes.Count})";
+
+        if (SelectedNote is not null)
+        {
+            var again = notes.FirstOrDefault(n => n.Key == SelectedNote.Key);
+            SelectedNote = again;
+            if (again is null && Inspector == InspectorKind.Note) Inspector = InspectorKind.None;
+        }
+        UpdateVisibleNotes();
+    }
+
+    void UpdateVisibleNotes()
+    {
+        VisibleNotes = ShowNotes ? Notes : Array.Empty<NoteSection>();
+        NotedPaths = ShowNotes ? FileNotes.Keys.ToList() : Array.Empty<string>();
+    }
+
+    void FillNodeNotes(RepoNode node)
+    {
+        NodeFileNotes.Clear();
+        NodeNoteSections.Clear();
+        if (FileNotes.TryGetValue(node.Path, out var list))
+            foreach (var n in list) NodeFileNotes.Add(n);
+        if (!node.IsRoot)
+            foreach (var n in Notes.Where(n => n.SourcePath != node.Path && n.Links.Any(l => l.Path == node.Path))) NodeNoteSections.Add(n);
+        HasNodeNotes = NodeFileNotes.Count + NodeNoteSections.Count > 0;
+    }
+
+    public void SelectNote(NoteSection note)
+    {
+        if (SelectedNode is not null) SelectedNode.IsTreeSelected = false;
+        SelectedNode = null;
+        SelectedBug = null;
+        SelectedNote = note;
+        Inspector = InspectorKind.Note;
+    }
+
+    /// <summary>Full path of the selected note's CLAUDE.md in the working tree.</summary>
+    public string? NoteFullPath(NoteSection note) =>
+        Repo is null ? null : Path.Combine(Repo.Root, note.SourcePath.Replace('/', Path.DirectorySeparatorChar));
+
     // ------------------------------------------------------------------ bug overlay (BUGS.md)
 
     public List<BugEntry> Bugs { get; private set; } = new();
@@ -520,7 +651,7 @@ public sealed class MainViewModel : ObservableObject
             try
             {
                 bugs = BugDocument.Load(BugFilePath);
-                var linker = new BugLinker(root);
+                var linker = new MentionLinker(root);
                 foreach (var b in bugs)
                 {
                     b.Links = linker.Resolve(b);
@@ -561,6 +692,7 @@ public sealed class MainViewModel : ObservableObject
     {
         if (SelectedNode is not null) SelectedNode.IsTreeSelected = false;
         SelectedNode = null;
+        SelectedNote = null;
         SelectedBug = bug;
         Inspector = InspectorKind.Bug;
     }
@@ -650,6 +782,7 @@ public sealed class MainViewModel : ObservableObject
         SelectedNode = null;
         SelectedCommit = null;
         SelectedBug = null;
+        SelectedNote = null;
         Inspector = InspectorKind.None;
         NodeDetails.Clear();
         CommitDetails.Clear();
@@ -668,7 +801,9 @@ public sealed class MainViewModel : ObservableObject
         int gen = ++_inspectGen;
         SelectedNode = node;
         SelectedBug = null;
+        SelectedNote = null;
         Inspector = InspectorKind.Node;
+        FillNodeNotes(node);
 
         NodeDetails.Clear();
         NodeDetails.Add(new("Type", node.KindText));
@@ -754,7 +889,7 @@ public sealed class MainViewModel : ObservableObject
         if (commit is null)
         {
             if (Inspector == InspectorKind.Commit)
-                Inspector = SelectedBug is not null ? InspectorKind.Bug : SelectedNode is null ? InspectorKind.None : InspectorKind.Node;
+                Inspector = SelectedBug is not null ? InspectorKind.Bug : SelectedNote is not null ? InspectorKind.Note : SelectedNode is null ? InspectorKind.None : InspectorKind.Node;
             return;
         }
         int gen = ++_inspectGen;

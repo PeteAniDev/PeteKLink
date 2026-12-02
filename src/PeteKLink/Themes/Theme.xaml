@@ -24,6 +24,9 @@
     <SolidColorBrush x:Key="FolderIconBrush" Color="#79B8FF"/>
     <SolidColorBrush x:Key="BugBrush" Color="#D73A49"/>
     <SolidColorBrush x:Key="BugDarkBrush" Color="#9E1C2C"/>
+    <SolidColorBrush x:Key="NoteBrush" Color="#F9C513"/>
+    <SolidColorBrush x:Key="NoteDarkBrush" Color="#8A6100"/>
+    <SolidColorBrush x:Key="NoteBgBrush" Color="#FFF8C5"/>
 
     <FontFamily x:Key="IconFont">Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="CodeFont">Consolas</FontFamily>

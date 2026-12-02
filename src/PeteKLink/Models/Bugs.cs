@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -7,76 +5,18 @@ namespace PeteKLink.Models;
 
 public enum BugStatus { Open, Fixed, Ignored }
 
-/// <summary>A link from a bug to a file or folder (repo-relative path with '/').</summary>
-public sealed record BugLink(string Path, bool Manual)
-{
-    public string Name => Path.Length == 0 ? "/" : Path[(Path.LastIndexOf('/') + 1)..];
-
-    public string Folder
-    {
-        get
-        {
-            int i = Path.LastIndexOf('/');
-            return i < 0 ? "" : Path[..i];
-        }
-    }
-}
-
 /// <summary>One entry of BUGS.md.</summary>
-public sealed class BugEntry : INotifyPropertyChanged
+public sealed class BugEntry : OverlayItem
 {
-    string _title;
-
-    public BugEntry(string title)
-    {
-        _title = title;
-        GraphNode = new RepoNode(title, "bug:" + title, false, null) { Bug = this };
-    }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
-    public string Title
-    {
-        get => _title;
-        set
-        {
-            if (_title == value) return;
-            _title = value;
-            OnChanged();
-            OnChanged(nameof(DisplayTitle));
-        }
-    }
+    public BugEntry(string title) : base(title, "bug:") { }
 
     public string? Date { get; init; }
     public BugStatus Status { get; init; }
-    public string Body { get; init; } = "";
     /// <summary>The entry's first line as it was read: used to find the entry again when writing.</summary>
     public string TitleLine { get; set; } = "";
     public bool HeadingStyle { get; init; }
 
-    /// <summary>Paths listed on the entry's Related line (manual links).</summary>
-    public List<string> RelatedPaths { get; } = new();
-    /// <summary>Backtick mentions in the entry's text (auto links are resolved from these).</summary>
-    public List<string> Mentions { get; } = new();
-
-    List<BugLink> _links = new();
-    public List<BugLink> Links
-    {
-        get => _links;
-        set { _links = value; OnChanged(); OnChanged(nameof(ManualLinks)); OnChanged(nameof(AutoLinks)); }
-    }
-
-    public IEnumerable<BugLink> ManualLinks => _links.Where(l => l.Manual);
-    public IEnumerable<BugLink> AutoLinks => _links.Where(l => !l.Manual);
-
-    /// <summary>The graph node drawn for this bug (not part of the directory tree).</summary>
-    public RepoNode GraphNode { get; }
-
-    public string DisplayTitle => Title.Length <= 48 ? Title : Title[..47] + "…";
-
-    /// <summary>The body without Markdown bold markers, for reading in the Inspector.</summary>
-    public string DisplayBody => string.Join("\n", Body.Split('\n')
+    public override string DisplayBody => string.Join("\n", Body.Split('\n')
         .Where(l => !l.TrimStart(' ', '-', '*').StartsWith("Related:", StringComparison.OrdinalIgnoreCase)))
         .Replace("**", "").Trim();
 
@@ -86,8 +26,6 @@ public sealed class BugEntry : INotifyPropertyChanged
         BugStatus.Ignored => "Ignored",
         _ => "Open",
     };
-
-    public override string ToString() => Title;
 }
 
 /// <summary>Reads and edits BUGS.md. Two formats are understood:
@@ -307,101 +245,5 @@ public static partial class BugDocument
         string newline = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
         return (lines, newline, new UTF8Encoding(bom));
-    }
-}
-
-/// <summary>Turns a bug's mentions and Related paths into links to nodes of the current tree.</summary>
-public sealed partial class BugLinker
-{
-    const int MaxMatchesPerMention = 3;
-
-    [GeneratedRegex(@":\d+(-\d+)?$")]
-    private static partial Regex LineSuffix();
-
-    [GeneratedRegex(@"^[A-Za-z_][\w-]*\.[A-Za-z0-9]{1,8}$")]
-    private static partial Regex FileName();
-
-    [GeneratedRegex(@"^[A-Za-z_]\w*$")]
-    private static partial Regex Identifier();
-
-    readonly RepoNode _root;
-    readonly Dictionary<string, List<RepoNode>> _byName = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, List<RepoNode>> _byStem = new(StringComparer.Ordinal);
-    readonly List<RepoNode> _all = new();
-
-    public BugLinker(RepoNode root)
-    {
-        _root = root;
-        foreach (var n in root.SelfAndDescendants())
-        {
-            if (n.IsRoot) continue;
-            if (!n.IsFolder && n.Name.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
-            {
-                Add(_byName, n.Name, n);
-                continue;
-            }
-            _all.Add(n);
-            Add(_byName, n.Name, n);
-            if (!n.IsFolder)
-            {
-                int dot = n.Name.IndexOf('.');
-                if (dot > 0) Add(_byStem, n.Name[..dot], n);
-            }
-        }
-    }
-
-    static void Add(Dictionary<string, List<RepoNode>> map, string key, RepoNode n)
-    {
-        if (!map.TryGetValue(key, out var list)) map[key] = list = new List<RepoNode>();
-        list.Add(n);
-    }
-
-    public List<BugLink> Resolve(BugEntry bug)
-    {
-        var links = new List<BugLink>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var p in bug.RelatedPaths)
-        {
-            var n = _root.Find(Normalize(p)) ?? Match(p).FirstOrDefault();
-            var path = n?.Path ?? Normalize(p);
-            if (seen.Add(path)) links.Add(new BugLink(path, true));
-        }
-        foreach (var mention in bug.Mentions)
-            foreach (var n in Match(mention))
-                if (seen.Add(n.Path)) links.Add(new BugLink(n.Path, false));
-        return links;
-    }
-
-    static string Normalize(string p)
-    {
-        p = p.Trim().Replace('\\', '/');
-        if (p.StartsWith("./", StringComparison.Ordinal)) p = p[2..];
-        return p.Trim('/');
-    }
-
-    IEnumerable<RepoNode> Match(string mention)
-    {
-        var t = mention.Trim().TrimEnd('.', ',', ';', ')').Replace("()", "");
-        t = LineSuffix().Replace(t, "");
-        if (t.Length < 2 || t.Contains(' ')) return Array.Empty<RepoNode>();
-        t = Normalize(t);
-        if (t.Length == 0) return Array.Empty<RepoNode>();
-
-        if (t.Contains('/'))
-        {
-            if (_root.Find(t) is RepoNode exact) return new[] { exact };
-            var suffix = _all.Where(n => n.Path.EndsWith("/" + t, StringComparison.OrdinalIgnoreCase)).Take(MaxMatchesPerMention + 1).ToList();
-            return suffix.Count <= MaxMatchesPerMention ? suffix : Array.Empty<RepoNode>();
-        }
-
-        if (FileName().IsMatch(t) && _byName.TryGetValue(t, out var byName))
-            return byName.Count <= MaxMatchesPerMention ? byName : Array.Empty<RepoNode>();
-
-        // Code references such as PPLaser.Start, SavingSystem or ff.sheet: match the file named after the type/module.
-        var stem = t.Split('.', '(')[0];
-        if (Identifier().IsMatch(stem) && _byStem.TryGetValue(stem, out var byStem))
-            return byStem.Count <= MaxMatchesPerMention ? byStem : Array.Empty<RepoNode>();
-
-        return Array.Empty<RepoNode>();
     }
 }

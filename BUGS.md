@@ -14,3 +14,6 @@
 - **Two BUGS.md entries with the same first line:** rename/link finds an entry by its first line, so it would edit the first of the two.
 - **Bug overlay uses the working tree's BUGS.md** even when the current version is an older commit, so links to files missing from that version are dropped.
 - **File types panel clicks untested by hand:** the checkboxes, right-click 'only this type', Show all / Hide all and collapsing were not clicked; hiding was checked through the same code path (--hide-types) as rendered images. The panel can cover the right edge of the graph; collapse it if so.
+- **Notes overlay clicks untested by hand:** the Notes toggle, clicking/double-clicking/right-clicking a note and the Inspector's "Mentioned in" links were not clicked. Selection and rendering were checked as images (--notes / --note N / --select) on SlimeProblem, Meowmunitions, PeteKlip and a scratch repo with a nested CLAUDE.md.
+- **Layout-block detection is a heuristic:** a code block counts as a layout when at least 2 names are listed and half or more of them exist in the tree. A real code sample that happens to name files could be read as one; a layout whose names mostly don't exist (renamed files) is ignored.
+- **Big CLAUDE.md sections link many files** (e.g. Meowmunitions' Architecture: ~25), which crowds the graph around that note.

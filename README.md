@@ -1,4 +1,4 @@
-﻿# PeteKLink
+# PeteKLink
 
 A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. The look follows GitHub Desktop: a dark toolbar and a light body.
 

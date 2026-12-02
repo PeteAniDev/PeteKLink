@@ -37,13 +37,28 @@ public partial class MainWindow : Window
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
         HideGitignoreMenu.IsChecked = vm.Settings.HideGitignoreFiles;
-        Graph.NodeClicked += (_, node) => _ = SelectNodeAsync(node, SelectionSource.Graph);
+        Graph.NodeClicked += (_, node) =>
+        {
+            if (node.Bug is BugEntry bug) SelectBug(bug);
+            else _ = SelectNodeAsync(node, SelectionSource.Graph);
+        };
         Graph.NodeActivated += (_, node) =>
         {
+            if (node.Bug is BugEntry bug)
+            {
+                BeginRenameBug(bug);
+                return;
+            }
             _ = SelectNodeAsync(node, SelectionSource.Graph);
             CenterTabs.SelectedIndex = 1;
         };
-        Graph.NodeContextRequested += (_, node) => ShowNodeMenu(node);
+        Graph.NodeContextRequested += (_, node) =>
+        {
+            if (node.Bug is BugEntry bug) ShowBugMenu(bug);
+            else ShowNodeMenu(node);
+        };
+        Graph.BugLinkRequested += (bug, node) => _ = ToggleBugLinkAsync(bug, node, forceLink: true);
+        UpdateBugStatusControls();
 
         _vm.PropertyChanged += Vm_PropertyChanged;
         StateChanged += (_, _) => UpdateMaximizedLayout();
@@ -173,6 +188,11 @@ public partial class MainWindow : Window
         if (e.Key == Key.F5)
         {
             _ = _vm.ReloadAsync();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F2 && _vm.SelectedBug is BugEntry bug && _vm.Inspector == InspectorKind.Bug)
+        {
+            BeginRenameBug(bug);
             e.Handled = true;
         }
         else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control)
@@ -348,8 +368,184 @@ public partial class MainWindow : Window
         }
         else if (e.PropertyName == nameof(MainViewModel.SelectedNode) && _vm.SelectedNode is null)
         {
-            Graph.SelectedNode = null;
+            if (Graph.SelectedNode?.Bug is null) Graph.SelectedNode = null;
         }
+        else if (e.PropertyName == nameof(MainViewModel.SelectedBug))
+        {
+            if (_vm.SelectedBug is BugEntry bug)
+            {
+                Graph.SelectedNode = bug.GraphNode;
+                if (BugNameBox.Text != bug.Title) BugNameBox.Text = bug.Title;
+                BugNoLinksText.Visibility = bug.Links.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else if (Graph.SelectedNode?.Bug is not null)
+            {
+                Graph.SelectedNode = null;
+            }
+        }
+        else if (e.PropertyName == nameof(MainViewModel.VisibleBugs))
+        {
+            Graph.SetBugs(_vm.VisibleBugs);
+            if (_vm.SelectedBug is BugEntry selected && _vm.VisibleBugs.Contains(selected)) Graph.SelectedNode = selected.GraphNode;
+        }
+        else if (e.PropertyName is nameof(MainViewModel.Bugs))
+        {
+            UpdateBugStatusControls();
+        }
+    }
+
+    // ------------------------------------------------------------------ bug overlay
+
+    void SelectBug(BugEntry bug)
+    {
+        if (_vm.SelectedNode is RepoNode previous) previous.IsTreeSelected = false;
+        _vm.SelectBug(bug);
+    }
+
+    void UpdateBugStatusControls()
+    {
+        BugOpenCheck.IsChecked = _vm.IsBugStatusShown(BugStatus.Open);
+        BugFixedCheck.IsChecked = _vm.IsBugStatusShown(BugStatus.Fixed);
+        BugIgnoredCheck.IsChecked = _vm.IsBugStatusShown(BugStatus.Ignored);
+        BugOpenCheck.Content = $"Open  ({_vm.OpenBugCount})";
+        BugFixedCheck.Content = $"Fixed  ({_vm.FixedBugCount})";
+        BugIgnoredCheck.Content = $"Ignored  ({_vm.IgnoredBugCount})";
+        var shown = new[] { BugStatus.Open, BugStatus.Fixed, BugStatus.Ignored }.Where(_vm.IsBugStatusShown).ToList();
+        BugStatusText.Text = shown.Count switch
+        {
+            0 => "None",
+            3 => "All",
+            _ => string.Join(", ", shown.Select(s => s == BugStatus.Ignored ? "Ignored" : s.ToString())),
+        };
+    }
+
+    void BugStatusCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box || !Enum.TryParse<BugStatus>(box.Tag as string, out var status)) return;
+        _vm.SetBugStatusShown(status, box.IsChecked == true);
+        // Choosing which bugs to see implies wanting to see them.
+        if (box.IsChecked == true) _vm.ShowBugs = true;
+        UpdateBugStatusControls();
+    }
+
+    void BeginRenameBug(BugEntry bug)
+    {
+        SelectBug(bug);
+        Dispatcher.BeginInvoke(() =>
+        {
+            BugNameBox.Focus();
+            BugNameBox.SelectAll();
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    async void BugRename_Click(object sender, RoutedEventArgs e) => await CommitBugRenameAsync();
+
+    async Task CommitBugRenameAsync()
+    {
+        if (_vm.SelectedBug is not BugEntry bug) return;
+        var name = BugNameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            BugNameBox.Text = bug.Title;
+            return;
+        }
+        await _vm.RenameBugAsync(bug, name);
+        if (_vm.SelectedBug is BugEntry now) BugNameBox.Text = now.Title;
+    }
+
+    async void BugNameBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await CommitBugRenameAsync();
+        }
+        else if (e.Key == Key.Escape && _vm.SelectedBug is BugEntry bug)
+        {
+            e.Handled = true;
+            BugNameBox.Text = bug.Title;
+            BugNameBox.SelectAll();
+        }
+    }
+
+    async Task ToggleBugLinkAsync(BugEntry bug, RepoNode node, bool forceLink = false)
+    {
+        if (node.IsRoot || node.Bug is not null) return;
+        bool linked = bug.ManualLinks.Any(l => l.Path == node.Path);
+        if (linked && !forceLink) await _vm.UnlinkBugAsync(bug, node.Path);
+        else if (!linked) await _vm.LinkBugAsync(bug, node);
+    }
+
+    void BugLinkOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BugLink link && _vm.Root?.Find(link.Path) is RepoNode node)
+            _ = SelectNodeAsync(node, SelectionSource.Code);
+        else if ((sender as FrameworkElement)?.DataContext is BugLink missing)
+            _vm.Error = $"\"{missing.Path}\" is not in this version of the repository.";
+    }
+
+    async void BugUnlink_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BugLink link && _vm.SelectedBug is BugEntry bug)
+            await _vm.UnlinkBugAsync(bug, link.Path);
+    }
+
+    void OpenBugFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.BugFilePath is string path) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
+    void BugShowInGraph_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedBug is not BugEntry bug) return;
+        CenterTabs.SelectedIndex = 0;
+        if (!_vm.ShowBugs) _vm.ShowBugs = true;
+        if (!_vm.IsBugStatusShown(bug.Status))
+        {
+            _vm.SetBugStatusShown(bug.Status, true);
+            UpdateBugStatusControls();
+        }
+        Graph.SelectedNode = bug.GraphNode;
+        Graph.CenterOn(bug.GraphNode, onlyIfOutside: false);
+    }
+
+    void ShowBugMenu(BugEntry bug)
+    {
+        SelectBug(bug);
+        var menu = new ContextMenu { PlacementTarget = Graph, Placement = PlacementMode.MousePoint };
+        void Add(string header, Action action, string? gesture = null)
+        {
+            var item = new MenuItem { Header = header, InputGestureText = gesture ?? "" };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("_Rename", () => BeginRenameBug(bug), "F2");
+        Add("Open _BUGS.md", () => OpenBugFile_Click(this, new RoutedEventArgs()));
+        menu.Items.Add(new Separator());
+        Add("Copy _name", () => CopyText(bug.Title));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>"Link to bug" submenu for a file or folder: checked bugs have it on their Related line.</summary>
+    MenuItem? BuildLinkToBugMenu(RepoNode node)
+    {
+        if (node.IsRoot || !_vm.HasBugFile || _vm.Bugs.Count == 0) return null;
+        var parent = new MenuItem { Header = "_Link to bug" };
+        var bugs = _vm.VisibleBugs.Count > 0 ? _vm.VisibleBugs : _vm.Bugs.Where(b => b.Status == BugStatus.Open).ToList();
+        foreach (var bug in bugs)
+        {
+            var item = new MenuItem
+            {
+                Header = bug.DisplayTitle.Replace("_", "__"),
+                IsCheckable = false,
+                IsChecked = bug.ManualLinks.Any(l => l.Path == node.Path),
+                ToolTip = bug.Title,
+            };
+            item.Click += (_, _) => _ = ToggleBugLinkAsync(bug, node);
+            parent.Items.Add(item);
+        }
+        if (parent.Items.Count == 0) return null;
+        return parent;
     }
 
     // ------------------------------------------------------------------ graph
@@ -502,6 +698,11 @@ public partial class MainWindow : Window
         Add("Copy _file path", () => { if (FullPath(node) is string p) CopyText(p); });
         menu.Items.Add(new Separator());
         Add("_Hide", () => HideNode(node), !node.IsRoot);
+        if (BuildLinkToBugMenu(node) is MenuItem linkMenu)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(linkMenu);
+        }
 
         menu.IsOpen = true;
     }
@@ -573,6 +774,31 @@ public partial class MainWindow : Window
 
             if (_options.SelectPath is string sel && _vm.Root?.Find(sel) is RepoNode node)
                 await SelectNodeAsync(node, SelectionSource.Code);
+
+            if (_options.Bugs is string bugStatuses)
+            {
+                foreach (var status in Enum.GetValues<BugStatus>())
+                    _vm.SetBugStatusShown(status, bugStatuses.Contains(status.ToString(), StringComparison.OrdinalIgnoreCase));
+                _vm.ShowBugs = true;
+                UpdateBugStatusControls();
+            }
+            if (_options.BugIndex is int bi && bi < _vm.Bugs.Count)
+            {
+                var title = _vm.Bugs[bi].Title;
+                SelectBug(_vm.Bugs[bi]);
+                if (_options.RenameBug is string newName)
+                {
+                    BugNameBox.Text = newName;
+                    await CommitBugRenameAsync();
+                    title = newName;
+                }
+                BugEntry Current() => _vm.Bugs.First(b => b.Title == title);
+                if (_options.LinkBug is string linkPath && _vm.Root?.Find(linkPath) is RepoNode linkNode)
+                    await ToggleBugLinkAsync(Current(), linkNode, forceLink: true);
+                if (_options.UnlinkBug is string unlinkPath)
+                    await _vm.UnlinkBugAsync(Current(), unlinkPath);
+                if (_vm.SelectedBug is null) SelectBug(Current());
+            }
 
             if (_options.LeftTab == "history") LeftTabs.SelectedIndex = 1;
             if (_options.CommitIndex is int ci && ci < _vm.Commits.Count)

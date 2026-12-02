@@ -5,7 +5,7 @@ using PeteKLink.Services;
 
 namespace PeteKLink.ViewModels;
 
-public enum InspectorKind { None, Node, Commit }
+public enum InspectorKind { None, Node, Commit, Bug }
 
 public sealed class MainViewModel : ObservableObject
 {
@@ -326,6 +326,8 @@ public sealed class MainViewModel : ObservableObject
                     : $"{ChangedFileCount:N0} changed file{(ChangedFileCount == 1 ? "" : "s")} since {compared.Name}";
             ApplyFilter();
 
+            LoadBugs();
+
             if (selectedPath is not null)
             {
                 var again = root.Find(selectedPath);
@@ -381,6 +383,161 @@ public sealed class MainViewModel : ObservableObject
         if (Root is not null) SetGitignoreHidden(Root, hide);
     }
 
+    // ------------------------------------------------------------------ bug overlay (BUGS.md)
+
+    public List<BugEntry> Bugs { get; private set; } = new();
+
+    IReadOnlyList<BugEntry> _visibleBugs = Array.Empty<BugEntry>();
+    /// <summary>The bugs the graph shows: none while the overlay is off, else those whose status is toggled on.</summary>
+    public IReadOnlyList<BugEntry> VisibleBugs { get => _visibleBugs; private set => Set(ref _visibleBugs, value); }
+
+    public string? BugFilePath { get; private set; }
+    public bool HasBugFile => BugFilePath is not null;
+
+    string _bugsButtonText = "Bugs";
+    public string BugsButtonText { get => _bugsButtonText; private set => Set(ref _bugsButtonText, value); }
+
+    public int OpenBugCount => Bugs.Count(b => b.Status == BugStatus.Open);
+    public int FixedBugCount => Bugs.Count(b => b.Status == BugStatus.Fixed);
+    public int IgnoredBugCount => Bugs.Count(b => b.Status == BugStatus.Ignored);
+
+    BugEntry? _selectedBug;
+    public BugEntry? SelectedBug { get => _selectedBug; private set => Set(ref _selectedBug, value); }
+
+    public bool ShowBugs
+    {
+        get => _settings.ShowBugs;
+        set
+        {
+            if (_settings.ShowBugs == value) return;
+            _settings.ShowBugs = value;
+            SaveSettings();
+            OnPropertyChanged();
+            UpdateVisibleBugs();
+        }
+    }
+
+    public void SetBugStatusShown(BugStatus status, bool shown)
+    {
+        switch (status)
+        {
+            case BugStatus.Open: _settings.ShowOpenBugs = shown; break;
+            case BugStatus.Fixed: _settings.ShowFixedBugs = shown; break;
+            default: _settings.ShowIgnoredBugs = shown; break;
+        }
+        SaveSettings();
+        UpdateVisibleBugs();
+    }
+
+    public bool IsBugStatusShown(BugStatus status) => status switch
+    {
+        BugStatus.Open => _settings.ShowOpenBugs,
+        BugStatus.Fixed => _settings.ShowFixedBugs,
+        _ => _settings.ShowIgnoredBugs,
+    };
+
+    /// <summary>Re-reads BUGS.md (working tree) and links every bug to the current tree.</summary>
+    void LoadBugs()
+    {
+        var repo = Repo;
+        var root = Root;
+        var old = Bugs.ToDictionary(b => b.Title, b => b);
+        var bugs = new List<BugEntry>();
+        BugFilePath = repo is null ? null : BugDocument.FindFile(repo.Root);
+        if (BugFilePath is not null && root is not null)
+        {
+            try
+            {
+                bugs = BugDocument.Load(BugFilePath);
+                var linker = new BugLinker(root);
+                foreach (var b in bugs)
+                {
+                    b.Links = linker.Resolve(b);
+                    if (old.TryGetValue(b.Title, out var o) && o.GraphNode.Placed)
+                    {
+                        b.GraphNode.X = o.GraphNode.X;
+                        b.GraphNode.Y = o.GraphNode.Y;
+                        b.GraphNode.Placed = true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Error = "Could not read BUGS.md: " + ex.Message;
+            }
+        }
+        Bugs = bugs;
+        OnPropertyChanged(nameof(Bugs));
+        OnPropertyChanged(nameof(HasBugFile));
+        OnPropertyChanged(nameof(OpenBugCount));
+        OnPropertyChanged(nameof(FixedBugCount));
+        OnPropertyChanged(nameof(IgnoredBugCount));
+        BugsButtonText = BugFilePath is null ? "Bugs" : $"Bugs ({OpenBugCount})";
+
+        if (SelectedBug is not null)
+        {
+            var again = bugs.FirstOrDefault(b => b.Title == SelectedBug.Title);
+            SelectedBug = again;
+            if (again is null && Inspector == InspectorKind.Bug) Inspector = InspectorKind.None;
+        }
+        UpdateVisibleBugs();
+    }
+
+    void UpdateVisibleBugs() =>
+        VisibleBugs = ShowBugs ? Bugs.Where(b => IsBugStatusShown(b.Status)).ToList() : Array.Empty<BugEntry>();
+
+    public void SelectBug(BugEntry bug)
+    {
+        if (SelectedNode is not null) SelectedNode.IsTreeSelected = false;
+        SelectedNode = null;
+        SelectedBug = bug;
+        Inspector = InspectorKind.Bug;
+    }
+
+    public async Task RenameBugAsync(BugEntry bug, string newTitle)
+    {
+        if (BugFilePath is null || newTitle.Trim() == bug.Title) return;
+        try
+        {
+            BugDocument.Rename(BugFilePath, bug, newTitle);
+            // LoadBugs matches old entries by title: renaming this one first keeps its place and selection.
+            bug.Title = newTitle.Trim();
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    public async Task LinkBugAsync(BugEntry bug, RepoNode node)
+    {
+        if (BugFilePath is null || node.IsRoot || node.Bug is not null) return;
+        try
+        {
+            BugDocument.AddRelated(BugFilePath, bug, node.Path);
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    public async Task UnlinkBugAsync(BugEntry bug, string path)
+    {
+        if (BugFilePath is null) return;
+        try
+        {
+            BugDocument.RemoveRelated(BugFilePath, bug, path);
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
     // ------------------------------------------------------------------ filter
 
     public void SetFilter(string text, bool changesOnly)
@@ -421,6 +578,7 @@ public sealed class MainViewModel : ObservableObject
         if (SelectedNode is not null) SelectedNode.IsTreeSelected = false;
         SelectedNode = null;
         SelectedCommit = null;
+        SelectedBug = null;
         Inspector = InspectorKind.None;
         NodeDetails.Clear();
         CommitDetails.Clear();
@@ -438,6 +596,7 @@ public sealed class MainViewModel : ObservableObject
         }
         int gen = ++_inspectGen;
         SelectedNode = node;
+        SelectedBug = null;
         Inspector = InspectorKind.Node;
 
         NodeDetails.Clear();
@@ -523,7 +682,8 @@ public sealed class MainViewModel : ObservableObject
         SelectedCommit = commit;
         if (commit is null)
         {
-            if (Inspector == InspectorKind.Commit) Inspector = SelectedNode is null ? InspectorKind.None : InspectorKind.Node;
+            if (Inspector == InspectorKind.Commit)
+                Inspector = SelectedBug is not null ? InspectorKind.Bug : SelectedNode is null ? InspectorKind.None : InspectorKind.Node;
             return;
         }
         int gen = ++_inspectGen;

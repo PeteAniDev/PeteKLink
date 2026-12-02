@@ -8,6 +8,10 @@ public sealed class AppSettings
     public string? LastRepository { get; set; }
     public bool ShowGraphLabels { get; set; } = true;
     public bool HideGitignoreFiles { get; set; } = true;
+    public bool ShowBugs { get; set; }
+    public bool ShowOpenBugs { get; set; } = true;
+    public bool ShowFixedBugs { get; set; }
+    public bool ShowIgnoredBugs { get; set; }
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

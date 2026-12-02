@@ -29,7 +29,10 @@ public sealed class RepoNode : INotifyPropertyChanged
 
     /// <summary>The repository folder this tree belongs to (set on the root).</summary>
     public string RepoKey { get; set; } = "";
-    public bool IsRoot => Parent is null;
+    public bool IsRoot => Parent is null && Bug is null;
+
+    /// <summary>Set for the graph-only nodes of the bug overlay.</summary>
+    public BugEntry? Bug { get; init; }
     public bool IsSubmodule { get; set; }
 
     public long Size { get; set; }

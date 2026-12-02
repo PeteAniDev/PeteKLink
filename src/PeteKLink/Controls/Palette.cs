@@ -22,6 +22,8 @@ public static class Palette
     public static readonly SolidColorBrush Modified = Make("#E36209");
     public static readonly SolidColorBrush Deleted = Make("#D73A49");
     public static readonly SolidColorBrush Renamed = Make("#6F42C1");
+    public static readonly SolidColorBrush AddedDark = Make("#1E7E34");
+    public static readonly SolidColorBrush DeletedDark = Make("#9E1C2C");
 
     public static readonly SolidColorBrush AddedFill = Make("#DCFFE4");
     public static readonly SolidColorBrush ModifiedFill = Make("#FFF1E5");

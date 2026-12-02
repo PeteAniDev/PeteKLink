@@ -43,6 +43,9 @@ public sealed class GraphView : FrameworkElement
     /// <summary>Raised when the user right-clicks a node (after it was selected and NodeClicked raised).</summary>
     public event EventHandler<RepoNode>? NodeContextRequested;
 
+    /// <summary>Raised when the user Ctrl+drags between a bug and a file or folder.</summary>
+    public event Action<BugEntry, RepoNode>? BugLinkRequested;
+
     // ---- simulation constants (d3-force style) ----
     const double ChargeStrength = -260;
     const double ChargeMaxDistance2 = 420 * 420;
@@ -50,6 +53,7 @@ public sealed class GraphView : FrameworkElement
     const double VelocityKeep = 0.6;
     const double AlphaDecay = 0.03;
     const double AlphaMin = 0.002;
+    const double BugLinkDistance = 75;
 
     static readonly Typeface LabelFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     static readonly Typeface LabelFaceBold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -57,11 +61,20 @@ public sealed class GraphView : FrameworkElement
     static readonly Pen LinkPenHighlight = MakePen(Palette.Accent, 2);
     static readonly Pen SelectPen = MakePen(Palette.Accent, 3);
     static readonly Pen HoverPen = MakePen(Palette.AccentSoft, 3);
+    static readonly Pen BugLinkPen = MakeDashed(Palette.Deleted, 1.3, new[] { 4.0, 3.0 });
+    static readonly Pen BugLinkManualPen = MakeDashed(Palette.Deleted, 1.6, new[] { 1.0, 0.0 });
+    static readonly Pen BugLinkHighlightPen = MakeDashed(Palette.Deleted, 2.6, new[] { 3.0, 2.0 });
+    static readonly Pen BugLinkManualHighlightPen = MakeDashed(Palette.Deleted, 2.8, new[] { 1.0, 0.0 });
+    static readonly Pen LinkingPen = MakeDashed(Palette.Deleted, 2, new[] { 3.0, 2.0 });
     static readonly Dictionary<Brush, Pen> NodePens = new();
     static readonly Dictionary<Brush, Pen> DashedPens = new();
 
     readonly List<RepoNode> _nodes = new();
     readonly List<(RepoNode Parent, RepoNode Child)> _links = new();
+    readonly List<(RepoNode Bug, RepoNode Target, bool Manual)> _bugLinks = new();
+    IReadOnlyList<BugEntry> _bugs = Array.Empty<BugEntry>();
+    RepoNode? _linkFrom;
+    Point _linkPoint;
     readonly Random _rng = new(17);
 
     RepoNode? _selected, _hover;
@@ -121,6 +134,7 @@ public sealed class GraphView : FrameworkElement
     {
         _nodes.Clear();
         _links.Clear();
+        _bugLinks.Clear();
         var root = Root;
         if (root is null)
         {
@@ -135,6 +149,7 @@ public sealed class GraphView : FrameworkElement
             root.Placed = true;
         }
         Collect(root);
+        CollectBugs(root);
         foreach (var n in _nodes) n.Degree = 0;
         foreach (var (p, c) in _links) { p.Degree++; c.Degree++; }
         Reheat(0.8);
@@ -169,6 +184,52 @@ public sealed class GraphView : FrameworkElement
             }
             _links.Add((node, c));
             Collect(c);
+        }
+    }
+
+    /// <summary>Shows these bugs on top of the directory graph (an empty list turns the overlay off).</summary>
+    public void SetBugs(IReadOnlyList<BugEntry> bugs)
+    {
+        _bugs = bugs;
+        if (_selected?.Bug is not null && !bugs.Contains(_selected.Bug)) _selected = null;
+        if (_hover?.Bug is not null) _hover = null;
+        Rebuild();
+    }
+
+    void CollectBugs(RepoNode root)
+    {
+        if (_bugs.Count == 0) return;
+        var visible = new HashSet<RepoNode>(_nodes);
+        int i = 0;
+        foreach (var bug in _bugs)
+        {
+            var g = bug.GraphNode;
+            var targets = new List<(RepoNode Node, bool Manual)>();
+            foreach (var link in bug.Links)
+            {
+                // A file inside a collapsed or hidden folder links to the nearest node that is shown.
+                var n = root.Find(link.Path);
+                while (n is not null && !visible.Contains(n)) n = n.Parent;
+                if (n is not null && !targets.Any(t => t.Node == n)) targets.Add((n, link.Manual));
+            }
+            if (!g.Placed)
+            {
+                double cx = 0, cy = 0;
+                if (targets.Count > 0)
+                {
+                    cx = targets.Average(t => t.Node.X);
+                    cy = targets.Average(t => t.Node.Y);
+                }
+                double a = 2 * Math.PI * (i + 0.5) / Math.Max(1, _bugs.Count) + _rng.NextDouble() * 0.3;
+                double d = targets.Count > 0 ? 70 : 220;
+                g.X = cx + Math.Cos(a) * d;
+                g.Y = cy + Math.Sin(a) * d;
+                g.VX = g.VY = 0;
+                g.Placed = true;
+            }
+            _nodes.Add(g);
+            foreach (var (n, manual) in targets) _bugLinks.Add((g, n, manual));
+            i++;
         }
     }
 
@@ -286,6 +347,7 @@ public sealed class GraphView : FrameworkElement
 
     static double Radius(RepoNode n)
     {
+        if (n.Bug is not null) return 10;
         if (n.IsRoot) return 12;
         if (!n.IsFolder) return 6.5;
         if (n.GraphExpanded) return 9;
@@ -395,6 +457,20 @@ public sealed class GraphView : FrameworkElement
             p.VY += dy * k * (1 - bias);
         }
 
+        // Bugs are pulled towards the files they name; the files barely move.
+        foreach (var (b, t, _) in _bugLinks)
+        {
+            double dx = b.X + b.VX - t.X - t.VX;
+            double dy = b.Y + b.VY - t.Y - t.VY;
+            double l = Math.Sqrt(dx * dx + dy * dy);
+            if (l < 1e-6) l = 1e-6;
+            double k = (l - BugLinkDistance) / l * alpha * 0.35;
+            b.VX -= dx * k * 0.85;
+            b.VY -= dy * k * 0.85;
+            t.VX += dx * k * 0.15;
+            t.VY += dy * k * 0.15;
+        }
+
         // Weak pull towards the origin, then integrate.
         var dragged = _dragging ? _pressNode : null;
         foreach (var n in nodes)
@@ -444,7 +520,17 @@ public sealed class GraphView : FrameworkElement
                 dc.DrawLine(LinkPenHighlight, new Point(p.X, p.Y), new Point(c.X, c.Y));
         }
 
+        foreach (var (b, t, manual) in _bugLinks)
+        {
+            bool hl = b == _selected || t == _selected;
+            var pen = manual ? (hl ? BugLinkManualHighlightPen : BugLinkManualPen) : (hl ? BugLinkHighlightPen : BugLinkPen);
+            dc.DrawLine(pen, new Point(b.X, b.Y), new Point(t.X, t.Y));
+        }
+
         foreach (var n in _nodes) DrawNode(dc, n);
+
+        if (_linkFrom is not null)
+            dc.DrawLine(LinkingPen, new Point(_linkFrom.X, _linkFrom.Y), ToWorld(_linkPoint));
 
         dc.Pop();
 
@@ -455,6 +541,19 @@ public sealed class GraphView : FrameworkElement
     {
         double r = Radius(n);
         var center = new Point(n.X, n.Y);
+        if (n.Bug is BugEntry bug)
+        {
+            var (bugFill, edge) = bug.Status switch
+            {
+                BugStatus.Fixed => (Palette.Added, Palette.AddedDark),
+                BugStatus.Ignored => (Palette.TextMuted, Palette.TextSecondary),
+                _ => (Palette.Deleted, Palette.DeletedDark),
+            };
+            if (n == _selected) dc.DrawGeometry(null, SelectPen, Diamond(center, r + 5));
+            else if (n == _hover) dc.DrawGeometry(null, HoverPen, Diamond(center, r + 4));
+            dc.DrawGeometry(bugFill, NodePen(edge), Diamond(center, r));
+            return;
+        }
         bool hexagon = n.IsFolder && !n.GraphExpanded;
         var changeBrush = Palette.ForChange(n.Change);
         var stroke = changeBrush ?? Palette.NodeStroke;
@@ -466,6 +565,28 @@ public sealed class GraphView : FrameworkElement
 
         DrawShape(dc, fill, pen, center, r, hexagon);
         if (n.IsRoot) dc.DrawEllipse(stroke, null, center, r * 0.38, r * 0.38);
+    }
+
+    static Geometry Diamond(Point c, double r)
+    {
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(c.X, c.Y - r), true, true);
+            ctx.LineTo(new Point(c.X + r, c.Y), true, true);
+            ctx.LineTo(new Point(c.X, c.Y + r), true, true);
+            ctx.LineTo(new Point(c.X - r, c.Y), true, true);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    static Pen MakeDashed(Brush brush, double thickness, double[] dashes)
+    {
+        var p = new Pen(brush, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        if (dashes[1] > 0) p.DashStyle = new DashStyle(dashes, 0);
+        p.Freeze();
+        return p;
     }
 
     static void DrawShape(DrawingContext dc, Brush? fill, Pen pen, Point c, double r, bool hexagon)
@@ -496,7 +617,7 @@ public sealed class GraphView : FrameworkElement
         bool showAll = _zoom >= 0.45;
         foreach (var n in _nodes)
         {
-            bool important = n.IsFolder || n == _selected || n == _hover;
+            bool important = n.IsFolder || n.Bug is not null || n == _selected || n == _hover;
             if (!showAll && !important) continue;
             if (_zoom < 0.22 && n != _selected && n != _hover && !n.IsRoot) continue;
 
@@ -513,24 +634,26 @@ public sealed class GraphView : FrameworkElement
 
     static FormattedText GetLabel(RepoNode n, double dpi)
     {
-        if (n.Label is not null && n.LabelDpi == dpi && n.Label.Text.Length > 0 && LabelMatches(n)) return n.Label;
+        string name = n.Bug?.DisplayTitle ?? n.Name;
         string suffix = n.IsFolder && !n.GraphExpanded ? $"  {n.FileCount:N0}" : "";
-        var ft = new FormattedText(n.Name + suffix, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            n.IsFolder ? LabelFaceBold : LabelFace, 12, n.Change == ChangeKind.Deleted ? Palette.Deleted : Palette.Text, dpi);
+        if (n.Label is not null && n.LabelDpi == dpi && n.Label.Text == name + suffix) return n.Label;
+        var brush = n.Bug?.Status switch
+        {
+            BugStatus.Open => Palette.DeletedDark,
+            BugStatus.Fixed => Palette.AddedDark,
+            BugStatus.Ignored => Palette.TextSecondary,
+            _ => n.Change == ChangeKind.Deleted ? Palette.Deleted : Palette.Text,
+        };
+        var ft = new FormattedText(name + suffix, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            n.IsFolder || n.Bug is not null ? LabelFaceBold : LabelFace, 12, brush, dpi);
         if (suffix.Length > 0)
         {
-            ft.SetForegroundBrush(Palette.TextMuted, n.Name.Length, suffix.Length);
-            ft.SetFontWeight(FontWeights.Normal, n.Name.Length, suffix.Length);
+            ft.SetForegroundBrush(Palette.TextMuted, name.Length, suffix.Length);
+            ft.SetFontWeight(FontWeights.Normal, name.Length, suffix.Length);
         }
         n.Label = ft;
         n.LabelDpi = dpi;
         return ft;
-    }
-
-    static bool LabelMatches(RepoNode n)
-    {
-        bool hasSuffix = n.Label!.Text.Length > n.Name.Length;
-        return hasSuffix == (n.IsFolder && !n.GraphExpanded);
     }
 
     static Pen MakePen(Brush brush, double thickness)
@@ -585,6 +708,15 @@ public sealed class GraphView : FrameworkElement
             e.Handled = true;
             return;
         }
+        if (hit is not null && _bugs.Count > 0 && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            // Ctrl+drag between a bug and a file/folder links them.
+            _linkFrom = hit;
+            _linkPoint = p;
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
         _pressNode = hit;
         _pressPos = _lastPos = p;
         _moved = _dragging = false;
@@ -596,6 +728,13 @@ public sealed class GraphView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         var p = e.GetPosition(this);
+        if (_linkFrom is not null)
+        {
+            _linkPoint = p;
+            _hover = HitTest(p);
+            InvalidateVisual();
+            return;
+        }
         if (IsMouseCaptured)
         {
             if (!_moved && (p - _pressPos).Length > 3)
@@ -638,6 +777,21 @@ public sealed class GraphView : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
+        if (_linkFrom is not null)
+        {
+            var from = _linkFrom;
+            _linkFrom = null;
+            ReleaseMouseCapture();
+            var to = HitTest(e.GetPosition(this));
+            if (to is not null && to != from)
+            {
+                if (from.Bug is not null && to.Bug is null) BugLinkRequested?.Invoke(from.Bug, to);
+                else if (from.Bug is null && to.Bug is not null) BugLinkRequested?.Invoke(to.Bug, from);
+            }
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (!IsMouseCaptured) return;
         var node = _pressNode;
         bool click = !_moved;
@@ -664,6 +818,7 @@ public sealed class GraphView : FrameworkElement
     {
         _dragging = _panning = false;
         _pressNode = null;
+        if (_linkFrom is not null) { _linkFrom = null; InvalidateVisual(); }
         _alphaTarget = 0;
         base.OnLostMouseCapture(e);
     }

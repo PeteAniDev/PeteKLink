@@ -406,6 +406,40 @@
                         <Grid>
                             <c:GraphView x:Name="Graph" Root="{Binding Root}"/>
 
+                            <!-- bug overlay: toggle + which statuses to show -->
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                                        IsEnabled="{Binding HasBugFile}">
+                                <ToggleButton x:Name="BugsToggle" Style="{StaticResource DefaultButton}" IsChecked="{Binding ShowBugs}"
+                                              ToolTip="Show the bugs in BUGS.md on the graph. Ctrl+drag from a bug to a file or folder to link them.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource BugIcon}" Fill="{StaticResource BugBrush}" Stretch="Uniform"
+                                              Width="11" Height="11" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding BugsButtonText}"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="BugStatusToggle" Style="{StaticResource DefaultButton}" Margin="4,0,0,0" Padding="8,4"
+                                              ToolTip="Which bugs to show"
+                                              IsHitTestVisible="{Binding IsOpen, ElementName=BugStatusPopup, Converter={StaticResource InverseBool}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="BugStatusText" Text="Open"/>
+                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE70D;" Margin="6,1,0,0"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <Popup x:Name="BugStatusPopup" PlacementTarget="{Binding ElementName=BugStatusToggle}" Placement="Bottom"
+                                       VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
+                                       IsOpen="{Binding IsChecked, ElementName=BugStatusToggle}">
+                                    <Border Style="{StaticResource PopupBorder}" CornerRadius="6">
+                                        <StackPanel Margin="12,10,16,10">
+                                            <TextBlock Text="Show bugs that are" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                            <CheckBox x:Name="BugOpenCheck" Tag="Open" Margin="0,3" Click="BugStatusCheck_Click"/>
+                                            <CheckBox x:Name="BugFixedCheck" Tag="Fixed" Margin="0,3" Click="BugStatusCheck_Click"/>
+                                            <CheckBox x:Name="BugIgnoredCheck" Tag="Ignored" Margin="0,3" Click="BugStatusCheck_Click"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
                                 <Button Style="{StaticResource DefaultButton}" Content="Fit" Click="Fit_Click" ToolTip="Fit the graph to the view (F)"/>
                                 <Button Style="{StaticResource DefaultButton}" Content="Expand changes" Margin="6,0,0,0" Click="ExpandChanges_Click"
@@ -434,6 +468,23 @@
                                         <TextBlock Text="Deleted" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Ellipse Width="9" Height="9" Fill="#6F42C1" VerticalAlignment="Center"/>
                                         <TextBlock Text="Renamed" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                                                Visibility="{Binding ShowBugs, Converter={StaticResource BoolToVis}}">
+                                        <Path Data="{StaticResource BugIcon}" Fill="#D73A49" Stroke="#9E1C2C" StrokeThickness="1.2" Stretch="Uniform"
+                                              Width="11" Height="11" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Open bug" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Path Data="{StaticResource BugIcon}" Fill="#28A745" Stroke="#1E7E34" StrokeThickness="1.2" Stretch="Uniform"
+                                              Width="11" Height="11" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Fixed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Path Data="{StaticResource BugIcon}" Fill="#959DA5" Stroke="#586069" StrokeThickness="1.2" Stretch="Uniform"
+                                              Width="11" Height="11" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Ignored" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D73A49" StrokeThickness="1.4" StrokeDashArray="3 2"
+                                              VerticalAlignment="Center"/>
+                                        <TextBlock Text="mentioned" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D73A49" StrokeThickness="1.6" VerticalAlignment="Center"/>
+                                        <TextBlock Text="linked" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -510,7 +561,7 @@
                     <TextBlock Text="Inspector" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0"/>
                 </Border>
 
-                <TextBlock Grid.Row="1" Text="Select a file, a folder or a commit to see its details here."
+                <TextBlock Grid.Row="1" Text="Select a file, a folder, a commit or a bug to see its details here."
                            Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="14"
                            Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=None}"/>
 
@@ -571,6 +622,78 @@
                                     ToolTip="Open with the default app (working tree only)"/>
                             <Button Style="{StaticResource DefaultButton}" Content="Show in Explorer" Margin="0,0,6,6"
                                     Click="InspectorExplorer_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bug inspector -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Bug}">
+                    <StackPanel Margin="14,12">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource BugIcon}" Fill="{StaticResource BugBrush}" Stretch="Uniform" Width="14" Height="14"
+                                  VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Bug" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource BugBrush}"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedBug.StatusText}" FontSize="11" Foreground="{StaticResource BugDarkBrush}"/>
+                            </Border>
+                            <TextBlock Text="{Binding SelectedBug.Date}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="NAME"/>
+                        <TextBox x:Name="BugNameBox" Style="{StaticResource InputBox}" TextWrapping="Wrap" AcceptsReturn="False"
+                                 PreviewKeyDown="BugNameBox_PreviewKeyDown"
+                                 ToolTip="Renaming changes the bug's title in BUGS.md. Enter saves, Esc undoes."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Style="{StaticResource PrimaryButton}" Content="Rename" Click="BugRename_Click"/>
+                            <TextBlock Text="Also renames it in BUGS.md" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"
+                                       Margin="8,0,0,0"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="RELATED FILES"/>
+                        <TextBlock x:Name="BugNoLinksText" Text="None yet." Foreground="{StaticResource TextMutedBrush}"/>
+                        <ItemsControl ItemsSource="{Binding SelectedBug.Links}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <Button Style="{StaticResource LinkButton}" Content="{Binding Name}" HorizontalAlignment="Left"
+                                                    Click="BugLinkOpen_Click" ToolTip="{Binding Path}"/>
+                                            <TextBlock Text="{Binding Folder}" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                            <TextBlock Text="mentioned" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="6,2,0,0"
+                                                       ToolTip="Named in the bug's text"
+                                                       Visibility="{Binding Manual, Converter={StaticResource BoolToVisInverted}}"/>
+                                            <TextBlock Text="linked" FontSize="11" Foreground="{StaticResource BugDarkBrush}" Margin="6,2,0,0"
+                                                       ToolTip="On the bug's Related line in BUGS.md"
+                                                       Visibility="{Binding Manual, Converter={StaticResource BoolToVis}}"/>
+                                            <Button Style="{StaticResource LinkButton}" Content="&#xE711;" FontFamily="{StaticResource IconFont}"
+                                                    FontSize="10" Margin="6,3,0,0" Click="BugUnlink_Click" ToolTip="Remove from the Related line"
+                                                    Visibility="{Binding Manual, Converter={StaticResource BoolToVis}}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" Margin="0,6,0,0" FontSize="11"
+                                   Text="To link a file or folder, Ctrl+drag from the bug to it in the graph, or right-click it and choose Link to bug. It's added to the bug's Related line."/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="DESCRIPTION"/>
+                        <TextBox Text="{Binding SelectedBug.DisplayBody, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
+                                 BorderThickness="0" Background="Transparent" Padding="0" Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="ACTIONS"/>
+                        <WrapPanel>
+                            <Button Style="{StaticResource DefaultButton}" Content="Open BUGS.md" Margin="0,0,6,6" Click="OpenBugFile_Click"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Show in graph" Margin="0,0,6,6" Click="BugShowInGraph_Click"/>
                         </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>

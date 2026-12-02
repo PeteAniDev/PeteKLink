@@ -69,28 +69,66 @@ public sealed class GraphView : FrameworkElement
     public event Action<BugEntry, RepoNode>? BugLinkRequested;
 
     // ---- simulation constants (d3-force style) ----
-    const double ChargeStrength = -260;
     const double ChargeMaxDistance2 = 420 * 420;
-    const double CenterStrength = 0.012;
     const double VelocityKeep = 0.6;
     const double AlphaDecay = 0.03;
     const double AlphaMin = 0.002;
-    const double BugLinkDistance = 75;
 
     static readonly Typeface LabelFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     static readonly Typeface LabelFaceBold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
-    static readonly Pen LinkPen = MakePen(Palette.Line, 1.5);
-    static readonly Pen LinkPenHighlight = MakePen(Palette.Accent, 2);
+    Pen LinkPen = MakePen(Palette.Line, 1.5);
+    Pen LinkPenHighlight = MakePen(Palette.Accent, 2);
     static readonly Pen SelectPen = MakePen(Palette.Accent, 3);
     static readonly Pen HoverPen = MakePen(Palette.AccentSoft, 3);
-    static readonly Pen BugLinkPen = MakeDashed(Palette.Deleted, 1.3, new[] { 4.0, 3.0 });
-    static readonly Pen BugLinkManualPen = MakeDashed(Palette.Deleted, 1.6, new[] { 1.0, 0.0 });
-    static readonly Pen BugLinkHighlightPen = MakeDashed(Palette.Deleted, 2.6, new[] { 3.0, 2.0 });
-    static readonly Pen BugLinkManualHighlightPen = MakeDashed(Palette.Deleted, 2.8, new[] { 1.0, 0.0 });
-    static readonly Pen LinkingPen = MakeDashed(Palette.Deleted, 2, new[] { 3.0, 2.0 });
-    static readonly Pen NoteLinkPen = MakeDashed(Palette.AmberLine, 1.6, new[] { 1.0, 2.2 });
-    static readonly Pen NoteLinkHighlightPen = MakeDashed(Palette.AmberDark, 2.4, new[] { 1.0, 2.0 });
-    static readonly Pen NoteEdgePen = MakePen(Palette.AmberDark, 2);
+    Pen BugLinkPen = null!, BugLinkManualPen = null!, BugLinkHighlightPen = null!, BugLinkManualHighlightPen = null!, LinkingPen = null!;
+    Pen NoteLinkPen = null!, NoteLinkHighlightPen = null!, NoteEdgePen = null!, NoteTextPen = null!, NoteDotPen = null!;
+    OverlayColor _bugColor = OverlayColor.Get("Red", "Red"), _noteColor = OverlayColor.Get("Amber", "Amber");
+    GraphAppearance _look = new();
+
+    /// <summary>Graph settings: sizes, link thickness, arrows, forces, and the bug and note looks.</summary>
+    public GraphAppearance Appearance
+    {
+        get => _look.Clone();
+        set
+        {
+            bool forces = value.ForceKey() != _look.ForceKey();
+            _look = value.Clone();
+            RebuildPens();
+            foreach (var n in _nodes) if (n.Overlay is not null) n.Label = null; // label colors
+            if (forces) Reheat(0.35);
+            else InvalidateVisual();
+        }
+    }
+
+    void RebuildPens()
+    {
+        double t = _look.LinkThickness;
+        LinkPen = MakePen(Palette.Line, 1.5 * t);
+        LinkPenHighlight = MakePen(Palette.Accent, 2 * Math.Max(1, t));
+        _bugColor = OverlayColor.Get(_look.Bugs.Color, "Red");
+        _noteColor = OverlayColor.Get(_look.Notes.Color, "Amber");
+        double b = _look.Bugs.LinkThickness, n = _look.Notes.LinkThickness;
+        BugLinkPen = MakeDashed(_bugColor.Line, 1.3 * b, new[] { 4.0, 3.0 });
+        BugLinkManualPen = MakeDashed(_bugColor.Line, 1.6 * b, new[] { 1.0, 0.0 });
+        BugLinkHighlightPen = MakeDashed(_bugColor.Line, 2.6 * Math.Max(1, b), new[] { 3.0, 2.0 });
+        BugLinkManualHighlightPen = MakeDashed(_bugColor.Line, 2.8 * Math.Max(1, b), new[] { 1.0, 0.0 });
+        LinkingPen = MakeDashed(_bugColor.Line, 2, new[] { 3.0, 2.0 });
+        NoteLinkPen = MakeDashed(_noteColor.Line, 1.6 * n, new[] { 1.0, 2.2 });
+        NoteLinkHighlightPen = MakeDashed(_noteColor.Dark, 2.4 * Math.Max(1, n), new[] { 1.0, 2.0 });
+        NoteEdgePen = MakePen(_noteColor.Dark, 2);
+        NoteTextPen = MakePen(_noteColor.Dark, 1.2);
+        NoteDotPen = MakePen(_noteColor.Dark, 1.2);
+    }
+
+    /// <summary>Lays the graph out again from scratch, like opening it for the first time.</summary>
+    public void Animate()
+    {
+        if (Root is null) return;
+        foreach (var n in Root.SelfAndDescendants()) n.Placed = false;
+        foreach (var o in _overlay) o.GraphNode.Placed = false;
+        Rebuild();
+        Reheat(1);
+    }
     static readonly Dictionary<Brush, Pen> NodePens = new();
     static readonly Dictionary<Brush, Pen> DashedPens = new();
 
@@ -124,6 +162,7 @@ public sealed class GraphView : FrameworkElement
     public GraphView()
     {
         Focusable = true;
+        RebuildPens();
         ClipToBounds = true;
         FocusVisualStyle = null;
         Unloaded += (_, _) => StopTicking();
@@ -427,18 +466,23 @@ public sealed class GraphView : FrameworkElement
 
     // ------------------------------------------------------------------ simulation
 
-    static double Radius(RepoNode n)
+    double Radius(RepoNode n)
     {
-        if (n.Overlay is not null) return 10;
+        if (n.Overlay is not null) return 10 * (n.Note is not null ? _look.Notes.NodeSize : _look.Bugs.NodeSize);
+        return BaseRadius(n) * _look.NodeSize;
+    }
+
+    static double BaseRadius(RepoNode n)
+    {
         if (n.IsRoot) return 12;
         if (!n.IsFolder) return 6.5;
         if (n.GraphExpanded) return 9;
         return 11 + Math.Min(9, Math.Log2(n.FileCount + 1) * 1.4);
     }
 
-    static double LinkDistance(RepoNode parent, RepoNode child)
+    double LinkDistance(RepoNode parent, RepoNode child)
     {
-        double d = 42 + Radius(child) * 1.6 + Math.Min(70, Math.Sqrt(parent.Children.Count) * 7);
+        double d = _look.LinkDistance + Radius(child) * 1.6 + Math.Min(70, Math.Sqrt(parent.Children.Count) * 7);
         if (child.IsFolder && child.GraphExpanded) d += 25;
         return d;
     }
@@ -498,6 +542,9 @@ public sealed class GraphView : FrameworkElement
         var nodes = _nodes;
         int count = nodes.Count;
         double alpha = _alpha;
+        double charge = -26 * _look.RepelForce;
+        double center = 0.024 * _look.CenterForce;
+        double linkForce = _look.LinkForce;
 
         // Repulsion between every pair of nodes.
         for (int i = 0; i < count; i++)
@@ -515,7 +562,7 @@ public sealed class GraphView : FrameworkElement
                     dy = (_rng.NextDouble() - 0.5) * 2;
                     l = Math.Max(1, dx * dx + dy * dy);
                 }
-                double w = ChargeStrength * alpha / l;
+                double w = charge * alpha / l;
                 a.VX += dx * w;
                 a.VY += dy * w;
                 b.VX -= dx * w;
@@ -530,7 +577,7 @@ public sealed class GraphView : FrameworkElement
             double dy = c.Y + c.VY - p.Y - p.VY;
             double l = Math.Sqrt(dx * dx + dy * dy);
             if (l < 1e-6) l = 1e-6;
-            double strength = 1.0 / Math.Max(1, Math.Min(p.Degree, c.Degree));
+            double strength = linkForce / Math.Max(1, Math.Min(p.Degree, c.Degree));
             double k = (l - LinkDistance(p, c)) / l * alpha * strength;
             double bias = p.Degree / (double)(p.Degree + c.Degree);
             c.VX -= dx * k * bias;
@@ -546,7 +593,8 @@ public sealed class GraphView : FrameworkElement
             double dy = b.Y + b.VY - t.Y - t.VY;
             double l = Math.Sqrt(dx * dx + dy * dy);
             if (l < 1e-6) l = 1e-6;
-            double k = (l - BugLinkDistance) / l * alpha * 0.35;
+            var look = b.Note is not null ? _look.Notes : _look.Bugs;
+            double k = (l - look.LinkDistance) / l * alpha * look.LinkForce;
             b.VX -= dx * k * 0.85;
             b.VY -= dy * k * 0.85;
             t.VX += dx * k * 0.15;
@@ -558,8 +606,8 @@ public sealed class GraphView : FrameworkElement
         foreach (var n in nodes)
         {
             if (n == dragged) { n.VX = n.VY = 0; continue; }
-            n.VX -= n.X * CenterStrength * alpha;
-            n.VY -= n.Y * CenterStrength * alpha;
+            n.VX -= n.X * center * alpha;
+            n.VY -= n.Y * center * alpha;
             n.VX *= VelocityKeep;
             n.VY *= VelocityKeep;
             n.X += n.VX;
@@ -596,11 +644,15 @@ public sealed class GraphView : FrameworkElement
         {
             bool hl = highlight.Contains(p) && highlight.Contains(c);
             if (!hl) dc.DrawLine(LinkPen, new Point(p.X, p.Y), new Point(c.X, c.Y));
+            if (!hl && _look.Arrows) DrawArrow(dc, Palette.NodeStroke, p, c, 1.5 * _look.LinkThickness);
         }
         foreach (var (p, c) in _links)
         {
             if (highlight.Contains(p) && highlight.Contains(c))
+            {
                 dc.DrawLine(LinkPenHighlight, new Point(p.X, p.Y), new Point(c.X, c.Y));
+                if (_look.Arrows) DrawArrow(dc, Palette.Accent, p, c, 2 * Math.Max(1, _look.LinkThickness));
+            }
         }
 
         foreach (var (b, t, manual) in _bugLinks)
@@ -610,6 +662,7 @@ public sealed class GraphView : FrameworkElement
                 ? (hl ? NoteLinkHighlightPen : NoteLinkPen)
                 : manual ? (hl ? BugLinkManualHighlightPen : BugLinkManualPen) : (hl ? BugLinkHighlightPen : BugLinkPen);
             dc.DrawLine(pen, new Point(b.X, b.Y), new Point(t.X, t.Y));
+            if (_look.Arrows) DrawArrow(dc, pen.Brush, b, t, pen.Thickness);
         }
 
         foreach (var n in _nodes) DrawNode(dc, n);
@@ -622,6 +675,29 @@ public sealed class GraphView : FrameworkElement
         if (ShowLabels) DrawLabels(dc);
     }
 
+    /// <summary>An arrowhead where the link from <paramref name="from"/> meets the edge of <paramref name="to"/>.</summary>
+    void DrawArrow(DrawingContext dc, Brush brush, RepoNode from, RepoNode to, double thickness)
+    {
+        var d = new Vector(to.X - from.X, to.Y - from.Y);
+        double len = d.Length;
+        double r = Radius(to) + 1.5;
+        double size = 4 + thickness * 1.6;
+        if (len < r + size + 2) return;
+        d /= len;
+        var tip = new Point(to.X - d.X * r, to.Y - d.Y * r);
+        var back = tip - d * size;
+        var side = new Vector(-d.Y, d.X) * size * 0.55;
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(tip, true, true);
+            ctx.LineTo(back + side, true, false);
+            ctx.LineTo(back - side, true, false);
+        }
+        g.Freeze();
+        dc.DrawGeometry(brush, null, g);
+    }
+
     void DrawNode(DrawingContext dc, RepoNode n)
     {
         double r = Radius(n);
@@ -630,7 +706,7 @@ public sealed class GraphView : FrameworkElement
         {
             if (n == _selected) dc.DrawRoundedRectangle(null, SelectPen, Square(center, r + 5), 4, 4);
             else if (n == _hover) dc.DrawRoundedRectangle(null, HoverPen, Square(center, r + 4), 4, 4);
-            dc.DrawRoundedRectangle(Palette.Amber, NoteEdgePen, Square(center, r), 3, 3);
+            dc.DrawRoundedRectangle(_noteColor.Fill, NoteEdgePen, Square(center, r), 3, 3);
             // three text lines
             for (int k = -1; k <= 1; k++)
                 dc.DrawLine(NoteTextPen, new Point(center.X - r * 0.5, center.Y + k * r * 0.4), new Point(center.X + r * 0.5, center.Y + k * r * 0.4));
@@ -642,7 +718,7 @@ public sealed class GraphView : FrameworkElement
             {
                 BugStatus.Fixed => (Palette.Added, Palette.AddedDark),
                 BugStatus.Ignored => (Palette.TextMuted, Palette.TextSecondary),
-                _ => (Palette.Deleted, Palette.DeletedDark),
+                _ => ((Brush)_bugColor.Fill, (Brush)_bugColor.Dark),
             };
             if (n == _selected) dc.DrawGeometry(null, SelectPen, Diamond(center, r + 5));
             else if (n == _hover) dc.DrawGeometry(null, HoverPen, Diamond(center, r + 4));
@@ -661,11 +737,9 @@ public sealed class GraphView : FrameworkElement
         DrawShape(dc, fill, pen, center, r, hexagon);
         if (n.IsRoot) dc.DrawEllipse(stroke, null, center, r * 0.38, r * 0.38);
         if (_notedPaths.Count > 0 && _notedPaths.Contains(n.Path))
-            dc.DrawEllipse(Palette.Amber, NoteDotPen, new Point(n.X + r * 0.78, n.Y - r * 0.78), 3.6, 3.6);
+            dc.DrawEllipse(_noteColor.Fill, NoteDotPen, new Point(n.X + r * 0.78, n.Y - r * 0.78), 3.6, 3.6);
     }
 
-    static readonly Pen NoteTextPen = MakePen(Palette.AmberDark, 1.2);
-    static readonly Pen NoteDotPen = MakePen(Palette.AmberDark, 1.2);
 
     static Rect Square(Point c, double r) => new(c.X - r * 0.9, c.Y - r * 0.9, r * 1.8, r * 1.8);
 
@@ -751,14 +825,14 @@ public sealed class GraphView : FrameworkElement
         }
     }
 
-    static FormattedText GetLabel(RepoNode n, double dpi)
+    FormattedText GetLabel(RepoNode n, double dpi)
     {
         string name = n.Overlay?.DisplayTitle ?? n.Name;
         string suffix = n.IsFolder && !n.GraphExpanded ? $"  {n.FileCount:N0}" : "";
         if (n.Label is not null && n.LabelDpi == dpi && n.Label.Text == name + suffix) return n.Label;
-        var brush = n.Note is not null ? Palette.AmberDark : n.Bug?.Status switch
+        var brush = n.Note is not null ? _noteColor.Dark : n.Bug?.Status switch
         {
-            BugStatus.Open => Palette.DeletedDark,
+            BugStatus.Open => _bugColor.Dark,
             BugStatus.Fixed => Palette.AddedDark,
             BugStatus.Ignored => Palette.TextSecondary,
             _ => n.Change == ChangeKind.Deleted ? Palette.Deleted : Palette.Text,

@@ -6,7 +6,7 @@ namespace PeteKLink.Services;
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -41,6 +41,10 @@ public sealed class StartupOptions
     public int? NoteIndex { get; private set; }
     /// <summary>Name distance in px, and where the cursor is (graph coordinates), for checking it.</summary>
     public double? LabelRadius { get; private set; }
+    /// <summary>--appearance key=value,... (see GraphAppearance.Set) and --graph-settings (open the panel, all sections).</summary>
+    public List<(string Key, string Value)> Appearance { get; } = new();
+    public bool GraphSettings { get; private set; }
+    public bool Animate { get; private set; }
     public Point? Cursor { get; private set; }
     public int Width { get; private set; } = 1400;
     public int Height { get; private set; } = 860;
@@ -77,6 +81,15 @@ public sealed class StartupOptions
                 case "--save-state": o.SaveState = Next(); break;
                 case "--hide-types": o.HideTypes = Next(); break;
                 case "--notes": o.Notes = true; break;
+                case "--appearance":
+                    foreach (var pair in Next().Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        int eq = pair.IndexOf('=');
+                        if (eq > 0) o.Appearance.Add((pair[..eq].Trim(), pair[(eq + 1)..].Trim()));
+                    }
+                    break;
+                case "--graph-settings": o.GraphSettings = true; break;
+                case "--animate": o.Animate = true; break;
                 case "--label-radius": o.LabelRadius = double.TryParse(Next(), System.Globalization.CultureInfo.InvariantCulture, out var lr) ? lr : null; break;
                 case "--cursor":
                     var xy = Next().Split(',');

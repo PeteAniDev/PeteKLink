@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         SetupVersionPickers();
 
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
+        SetupGraphSettings();
         LabelRadiusSlider.Value = vm.Settings.LabelRadius is double radius ? Math.Clamp(radius, 40, 620) : LabelRadiusSlider.Maximum;
         ApplyLabelRadius();
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
@@ -765,6 +766,57 @@ public partial class MainWindow : Window
     void CollapseAll_Click(object sender, RoutedEventArgs e) => Graph.CollapseAll();
 
     // The slider's top value means "every name".
+    // ------------------------------------------------------------------ graph settings panel
+
+    GraphSettingsPanel _graphSettings = null!;
+    Slider LabelRadiusSlider => _graphSettings.LabelRadiusSlider;
+    TextBlock LabelRadiusText => _graphSettings.LabelRadiusText;
+
+    void SetupGraphSettings()
+    {
+        var s = _vm.Settings;
+        s.GraphAppearance ??= new GraphAppearance();
+        s.GraphSettingsSections ??= new HashSet<string>();
+        if (_options.GraphSettings)
+            foreach (var key in new[] { "display", "forces", "bugs", "notes" }) s.GraphSettingsSections.Add(key);
+        _graphSettings = new GraphSettingsPanel(s.GraphAppearance, s.GraphSettingsSections);
+        GraphSettingsScroll.Content = _graphSettings;
+        Graph.Appearance = s.GraphAppearance;
+        ApplyOverlayColors(s.GraphAppearance);
+        _graphSettings.Changed += () =>
+        {
+            var look = _graphSettings.Look;
+            _vm.Settings.GraphAppearance = look;
+            Graph.Appearance = look;
+            ApplyOverlayColors(look);
+        };
+        _graphSettings.AnimateRequested += () => Graph.Animate();
+        LabelRadiusSlider.ValueChanged += LabelRadius_ValueChanged;
+        SetGraphSettingsOpen(s.GraphSettingsOpen);
+    }
+
+    void SetGraphSettingsOpen(bool open)
+    {
+        GraphSettingsToggle.IsChecked = open;
+        GraphSettingsHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _vm.Settings.GraphSettingsOpen = open;
+    }
+
+    void GraphSettingsToggle_Click(object sender, RoutedEventArgs e) => SetGraphSettingsOpen(GraphSettingsToggle.IsChecked == true);
+
+    /// <summary>The toolbar icons, legend and inspector use the chosen bug and note colors too.</summary>
+    void ApplyOverlayColors(GraphAppearance look)
+    {
+        var bug = OverlayColor.Get(look.Bugs.Color, "Red");
+        var note = OverlayColor.Get(look.Notes.Color, "Amber");
+        Resources["BugBrush"] = bug.Fill;
+        Resources["BugDarkBrush"] = bug.Dark;
+        Resources["NoteBrush"] = note.Fill;
+        Resources["NoteDarkBrush"] = note.Dark;
+        Resources["BugLineBrush"] = bug.Line;
+        Resources["NoteLineBrush"] = note.Line;
+    }
+
     double? SliderLabelRadius => LabelRadiusSlider.Value >= LabelRadiusSlider.Maximum ? null : LabelRadiusSlider.Value;
 
     void ApplyLabelRadius()
@@ -1055,6 +1107,15 @@ public partial class MainWindow : Window
             if (_options.CenterTab == "file") CenterTabs.SelectedIndex = 1;
             if (_options.Picker is string pickerBranch) await SnapshotPickerAsync(pickerBranch);
 
+            if (_options.Appearance.Count > 0)
+            {
+                var look = _graphSettings.Look;
+                foreach (var (key, value) in _options.Appearance) look.Set(key, value);
+                _graphSettings.Load(look);
+                Graph.Appearance = look;
+                ApplyOverlayColors(look);
+            }
+            if (_options.Animate) Graph.Animate();
             await Task.Delay(3500);
             if (_options.Fit)
             {
@@ -1062,6 +1123,11 @@ public partial class MainWindow : Window
                 await Task.Delay(1200);
             }
             if (_options.LabelRadius is double labelRadius) LabelRadiusSlider.Value = labelRadius;
+            if (_options.GraphSettings)
+            {
+                GraphSettingsScroll.MaxHeight = _options.Height;
+                SetGraphSettingsOpen(true);
+            }
             if (_options.SaveState is string saveFile && CaptureState() is RepoState captured)
                 RepoStateStore.Save(saveFile, captured);
             if (_options.Cursor is Point cursor) Graph.SimulateCursor(cursor);

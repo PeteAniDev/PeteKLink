@@ -412,7 +412,7 @@
                                 <ToggleButton x:Name="BugsToggle" Style="{StaticResource DefaultButton}" IsChecked="{Binding ShowBugs}"
                                               ToolTip="Show the bugs in BUGS.md on the graph. Ctrl+drag from a bug to a file or folder to link them.">
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource BugIcon}" Fill="{StaticResource BugBrush}" Stretch="Uniform"
+                                        <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stretch="Uniform"
                                               Width="11" Height="11" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding BugsButtonText}"/>
                                     </StackPanel>
@@ -443,8 +443,8 @@
                                               IsEnabled="{Binding HasNotes}"
                                               ToolTip="Show the sections of CLAUDE.md as notes linked to the files they mention. Files described in a Layout block get a yellow dot.">
                                     <StackPanel Orientation="Horizontal">
-                                        <Border Width="11" Height="11" CornerRadius="2" Background="{StaticResource NoteBrush}"
-                                                BorderBrush="{StaticResource NoteDarkBrush}" BorderThickness="1.2" Margin="0,0,6,0"
+                                        <Border Width="11" Height="11" CornerRadius="2" Background="{DynamicResource NoteBrush}"
+                                                BorderBrush="{DynamicResource NoteDarkBrush}" BorderThickness="1.2" Margin="0,0,6,0"
                                                 VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding NotesButtonText}"/>
                                     </StackPanel>
@@ -457,10 +457,20 @@
                                 <Button Style="{StaticResource DefaultButton}" Content="Expand changes" Margin="6,0,0,0" Click="ExpandChanges_Click"
                                         ToolTip="Open every folder that contains changes"/>
                                 <Button Style="{StaticResource DefaultButton}" Content="Collapse all" Margin="6,0,0,0" Click="CollapseAll_Click"/>
+                                <ToggleButton x:Name="GraphSettingsToggle" Style="{StaticResource DefaultButton}" Margin="6,0,0,0"
+                                              ToolTip="Graph settings: display, forces, bugs and notes" Click="GraphSettingsToggle_Click">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" FontSize="13" VerticalAlignment="Center"/>
+                                </ToggleButton>
                             </StackPanel>
 
+                            <!-- graph settings (built in code: Controls/GraphSettingsPanel) -->
+                            <Border x:Name="GraphSettingsHost" HorizontalAlignment="Right" Width="230" Margin="0,8,0,0" Background="#F7FFFFFF"
+                                    BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6" Visibility="Collapsed">
+                                <ScrollViewer x:Name="GraphSettingsScroll" MaxHeight="460" VerticalScrollBarVisibility="Auto"/>
+                            </Border>
+
                             <!-- file types: show or hide files by extension -->
-                            <Border HorizontalAlignment="Right" Width="210" Margin="0,8,0,0" Background="#F2FFFFFF"
+                            <Border HorizontalAlignment="Right" Width="230" Margin="0,8,0,0" Background="#F2FFFFFF"
                                     BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
                                     Visibility="{Binding Root, Converter={StaticResource NullToVis}}">
                                 <StackPanel>
@@ -512,19 +522,6 @@
                             </Border>
                             </StackPanel>
 
-                            <!-- how near the cursor a node must be for its name to show -->
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" Padding="10,6"
-                                    Background="#F2FFFFFF" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
-                                    ToolTip="Show a node's name only while the cursor is this close to it. All: every name, as before. The selected and hovered nodes always show theirs.">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Name distance" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                                    <Slider x:Name="LabelRadiusSlider" Width="150" Margin="10,0,8,0" VerticalAlignment="Center"
-                                            Minimum="40" Maximum="640" SmallChange="10" LargeChange="60" TickFrequency="20"
-                                            IsSnapToTickEnabled="True" Value="640" ValueChanged="LabelRadius_ValueChanged"/>
-                                    <TextBlock x:Name="LabelRadiusText" Text="All" Width="44" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-
                             <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,7"
                                     Background="#F2FFFFFF" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
                                     IsHitTestVisible="False">
@@ -549,7 +546,7 @@
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
                                                 Visibility="{Binding ShowBugs, Converter={StaticResource BoolToVis}}">
-                                        <Path Data="{StaticResource BugIcon}" Fill="#D73A49" Stroke="#9E1C2C" StrokeThickness="1.2" Stretch="Uniform"
+                                        <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stroke="{DynamicResource BugDarkBrush}" StrokeThickness="1.2" Stretch="Uniform"
                                               Width="11" Height="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="Open bug" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Path Data="{StaticResource BugIcon}" Fill="#28A745" Stroke="#1E7E34" StrokeThickness="1.2" Stretch="Uniform"
@@ -558,20 +555,20 @@
                                         <Path Data="{StaticResource BugIcon}" Fill="#959DA5" Stroke="#586069" StrokeThickness="1.2" Stretch="Uniform"
                                               Width="11" Height="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="Ignored" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D73A49" StrokeThickness="1.4" StrokeDashArray="3 2"
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="{DynamicResource BugLineBrush}" StrokeThickness="1.4" StrokeDashArray="3 2"
                                               VerticalAlignment="Center"/>
                                         <TextBlock Text="mentioned" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D73A49" StrokeThickness="1.6" VerticalAlignment="Center"/>
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="{DynamicResource BugLineBrush}" StrokeThickness="1.6" VerticalAlignment="Center"/>
                                         <TextBlock Text="linked" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
                                                 Visibility="{Binding ShowNotes, Converter={StaticResource BoolToVis}}">
-                                        <Border Width="11" Height="11" CornerRadius="2" Background="#F9C513" BorderBrush="#8A6100"
+                                        <Border Width="11" Height="11" CornerRadius="2" Background="{DynamicResource NoteBrush}" BorderBrush="{DynamicResource NoteDarkBrush}"
                                                 BorderThickness="1.2" VerticalAlignment="Center"/>
                                         <TextBlock Text="CLAUDE.md note" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <Ellipse Width="8" Height="8" Fill="#F9C513" Stroke="#8A6100" StrokeThickness="1" VerticalAlignment="Center"/>
+                                        <Ellipse Width="8" Height="8" Fill="{DynamicResource NoteBrush}" Stroke="{DynamicResource NoteDarkBrush}" StrokeThickness="1" VerticalAlignment="Center"/>
                                         <TextBlock Text="has a description" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="#D4A72C" StrokeThickness="1.6" StrokeDashArray="0.6 1.6"
+                                        <Line X1="0" Y1="0" X2="16" Y2="0" Stroke="{DynamicResource NoteLineBrush}" StrokeThickness="1.6" StrokeDashArray="0.6 1.6"
                                               StrokeDashCap="Round" VerticalAlignment="Center"/>
                                         <TextBlock Text="mentions" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
@@ -702,7 +699,7 @@
                             <ItemsControl ItemsSource="{Binding NodeFileNotes}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="{StaticResource NoteBgBrush}" BorderBrush="{StaticResource NoteBrush}"
+                                        <Border Background="{StaticResource NoteBgBrush}" BorderBrush="{DynamicResource NoteBrush}"
                                                 BorderThickness="3,0,0,0" Padding="8,5" Margin="0,0,0,6">
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
@@ -750,8 +747,8 @@
                               Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Note}">
                     <StackPanel Margin="14,12">
                         <StackPanel Orientation="Horizontal">
-                            <Border Width="14" Height="14" CornerRadius="2" Background="{StaticResource NoteBrush}"
-                                    BorderBrush="{StaticResource NoteDarkBrush}" BorderThickness="1.4" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <Border Width="14" Height="14" CornerRadius="2" Background="{DynamicResource NoteBrush}"
+                                    BorderBrush="{DynamicResource NoteDarkBrush}" BorderThickness="1.4" Margin="0,0,8,0" VerticalAlignment="Center"/>
                             <TextBlock Text="Note" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding SelectedNote.SourceText}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
                                        VerticalAlignment="Center"/>
@@ -793,12 +790,12 @@
                               Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Bug}">
                     <StackPanel Margin="14,12">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource BugIcon}" Fill="{StaticResource BugBrush}" Stretch="Uniform" Width="14" Height="14"
+                            <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stretch="Uniform" Width="14" Height="14"
                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <TextBlock Text="Bug" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="9" BorderThickness="1" BorderBrush="{StaticResource BugBrush}"
+                            <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource BugBrush}"
                                     VerticalAlignment="Center">
-                                <TextBlock Text="{Binding SelectedBug.StatusText}" FontSize="11" Foreground="{StaticResource BugDarkBrush}"/>
+                                <TextBlock Text="{Binding SelectedBug.StatusText}" FontSize="11" Foreground="{DynamicResource BugDarkBrush}"/>
                             </Border>
                             <TextBlock Text="{Binding SelectedBug.Date}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
                                        VerticalAlignment="Center"/>
@@ -834,7 +831,7 @@
                                             <TextBlock Text="mentioned" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="6,2,0,0"
                                                        ToolTip="Named in the bug's text"
                                                        Visibility="{Binding Manual, Converter={StaticResource BoolToVisInverted}}"/>
-                                            <TextBlock Text="linked" FontSize="11" Foreground="{StaticResource BugDarkBrush}" Margin="6,2,0,0"
+                                            <TextBlock Text="linked" FontSize="11" Foreground="{DynamicResource BugDarkBrush}" Margin="6,2,0,0"
                                                        ToolTip="On the bug's Related line in BUGS.md"
                                                        Visibility="{Binding Manual, Converter={StaticResource BoolToVis}}"/>
                                             <Button Style="{StaticResource LinkButton}" Content="&#xE711;" FontFamily="{StaticResource IconFont}"

@@ -1,3 +1,4 @@
+using PeteKLink.Models;
 using System.Text.Json;
 
 namespace PeteKLink.Services;
@@ -18,6 +19,10 @@ public sealed class AppSettings
     /// <summary>File types hidden from the graph, per repository root.</summary>
     public Dictionary<string, List<string>> HiddenFileTypes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool FileTypesPanelOpen { get; set; } = true;
+    public GraphAppearance GraphAppearance { get; set; } = new();
+    public bool GraphSettingsOpen { get; set; }
+    /// <summary>Open sections of the Graph settings panel.</summary>
+    public HashSet<string> GraphSettingsSections { get; set; } = new() { "display", "forces" };
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

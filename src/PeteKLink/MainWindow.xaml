@@ -257,11 +257,11 @@
         <!-- ======================================================== body -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="270" MinWidth="200"/>
+                <ColumnDefinition x:Name="LeftPaneColumn" Width="270" MinWidth="200"/>
                 <ColumnDefinition Width="5"/>
                 <ColumnDefinition Width="*" MinWidth="300"/>
                 <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="300" MinWidth="220"/>
+                <ColumnDefinition x:Name="RightPaneColumn" Width="300" MinWidth="220"/>
             </Grid.ColumnDefinitions>
 
             <!-- left: Directory / History -->

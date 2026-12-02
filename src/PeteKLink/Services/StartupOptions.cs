@@ -6,7 +6,7 @@ namespace PeteKLink.Services;
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -32,6 +32,9 @@ public sealed class StartupOptions
     public string? UnlinkBug { get; private set; }
     public string? BugStatus { get; private set; }
     public bool DeleteBug { get; private set; }
+    /// <summary>Restore from / write the captured state to these files (snapshot checks of remembering).</summary>
+    public string? RestoreState { get; private set; }
+    public string? SaveState { get; private set; }
     /// <summary>Hide these file types in the graph (comma separated, e.g. ".meta,.png").</summary>
     public string? HideTypes { get; private set; }
     public bool Notes { get; private set; }
@@ -70,6 +73,8 @@ public sealed class StartupOptions
                 case "--unlink-bug": o.UnlinkBug = Next(); break;
                 case "--bug-status": o.BugStatus = Next(); break;
                 case "--delete-bug": o.DeleteBug = true; break;
+                case "--restore-state": o.RestoreState = Next(); break;
+                case "--save-state": o.SaveState = Next(); break;
                 case "--hide-types": o.HideTypes = Next(); break;
                 case "--notes": o.Notes = true; break;
                 case "--label-radius": o.LabelRadius = double.TryParse(Next(), System.Globalization.CultureInfo.InvariantCulture, out var lr) ? lr : null; break;

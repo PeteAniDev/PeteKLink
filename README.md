@@ -59,7 +59,9 @@ dotnet run --project src/PeteKLink [path\to\repo]
 
 Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%\PeteKLink\settings.json`.
 
+Each repository is reopened as it was left: current and compared versions (a commit by its hash, if it still exists), open folders in the graph and the Directory tree, hidden nodes, node positions, zoom and pan, the filter, the selected file/bug/note/commit and the active tabs. That state is saved when the app closes or another repository is opened, one file per repository in `%AppData%\PeteKLink\state\`. Pane widths are saved with the window size.
+
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]`
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]`
 renders the window to a PNG off-screen and exits, without touching settings. The `--rename-bug`, `--link-bug` and `--unlink-bug` options **edit BUGS.md**, so only use them on a scratch copy.

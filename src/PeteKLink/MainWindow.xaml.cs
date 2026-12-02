@@ -81,7 +81,9 @@ public partial class MainWindow : Window
     async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         UpdateMaximizedLayout();
+        if (_options.RestoreState is string stateFile) _vm.StateFileOverride = stateFile;
         await _vm.InitializeAsync(_options.RepoPath);
+        await RestoreViewStateAsync();
         if (_options.IsSnapshot) await RunSnapshotAsync();
     }
 
@@ -118,6 +120,8 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
         if (s.WindowMaximized) WindowState = WindowState.Maximized;
+        if (s.LeftPaneWidth is double left && left >= 200) LeftPaneColumn.Width = new GridLength(left);
+        if (s.RightPaneWidth is double right && right >= 220) RightPaneColumn.Width = new GridLength(right);
     }
 
     void MainWindow_Closing(object? sender, CancelEventArgs e)
@@ -130,7 +134,93 @@ public partial class MainWindow : Window
         s.WindowWidth = bounds.Width;
         s.WindowHeight = bounds.Height;
         s.WindowMaximized = WindowState == WindowState.Maximized;
+        s.LeftPaneWidth = LeftPaneColumn.ActualWidth;
+        s.RightPaneWidth = RightPaneColumn.ActualWidth;
+        SaveRepoState();
         _vm.SaveWindowSettings();
+    }
+
+    // ------------------------------------------------------------------ remembered state (per repository)
+
+    /// <summary>Everything needed to come back to the open repository as it is now.</summary>
+    RepoState? CaptureState()
+    {
+        if (_vm.Repo is null || _vm.Root is not RepoNode root) return null;
+        var state = new RepoState
+        {
+            Current = SavedVersion.From(_vm.CurrentVersion),
+            Compared = SavedVersion.From(_vm.ComparedVersion),
+            Filter = FilterBox.Text,
+            ChangesOnly = ChangesOnlyToggle.IsChecked == true,
+            Inspector = _vm.Inspector.ToString(),
+            SelectedPath = _vm.SelectedNode?.Path,
+            SelectedBug = _vm.SelectedBug?.Title,
+            SelectedNote = _vm.SelectedNote?.Key,
+            SelectedCommit = _vm.SelectedCommit?.Hash,
+            LeftTab = LeftTabs.SelectedIndex,
+            CenterTab = CenterTabs.SelectedIndex,
+        };
+        foreach (var n in root.SelfAndDescendants())
+        {
+            if (n.IsFolder && n.GraphExpanded) state.GraphExpanded.Add(n.Path);
+            if (n.IsFolder && n.IsTreeExpanded) state.TreeExpanded.Add(n.Path);
+            if (n.GraphHidden) state.GraphHidden.Add(n.Path);
+            else if (MainViewModel.IsGitignore(n)) state.GraphShown.Add(n.Path);
+        }
+        foreach (var (path, x, y) in Graph.NodePositions())
+            state.Positions[path] = new[] { Math.Round(x, 1), Math.Round(y, 1) };
+        var (zoom, offset) = Graph.GetView();
+        state.Zoom = zoom;
+        state.PanX = Math.Round(offset.X, 1);
+        state.PanY = Math.Round(offset.Y, 1);
+        return state;
+    }
+
+    void SaveRepoState()
+    {
+        if (CaptureState() is RepoState state) _vm.SaveRepoState(state);
+    }
+
+    /// <summary>After a repository opened: the window's part of its saved state (the view model did versions,
+    /// folders and positions).</summary>
+    async Task RestoreViewStateAsync()
+    {
+        if (_vm.RestoredState is not RepoState state || _vm.Root is not RepoNode root) return;
+        _syncing = true;
+        try
+        {
+            FilterBox.Text = state.Filter ?? "";
+            ChangesOnlyToggle.IsChecked = state.ChangesOnly;
+        }
+        finally
+        {
+            _syncing = false;
+        }
+        _vm.SetFilter(FilterBox.Text, ChangesOnlyToggle.IsChecked == true);
+
+        if (state.SelectedPath is string path && root.Find(path) is RepoNode node)
+            await SelectNodeAsync(node, SelectionSource.Code);
+        if (state.Inspector == nameof(InspectorKind.Commit) && state.SelectedCommit is string hash
+            && _vm.Commits.FirstOrDefault(c => c.Hash == hash) is CommitInfo commit)
+        {
+            HistoryList.SelectedItem = commit;
+            HistoryList.ScrollIntoView(commit);
+        }
+        else if (state.Inspector == nameof(InspectorKind.Bug) && _vm.Bugs.FirstOrDefault(b => b.Title == state.SelectedBug) is BugEntry bug)
+            SelectBug(bug);
+        else if (state.Inspector == nameof(InspectorKind.Note) && _vm.Notes.FirstOrDefault(n => n.Key == state.SelectedNote) is NoteSection note)
+            SelectNote(note);
+
+        LeftTabs.SelectedIndex = Math.Clamp(state.LeftTab, 0, LeftTabs.Items.Count - 1);
+        CenterTabs.SelectedIndex = Math.Clamp(state.CenterTab, 0, CenterTabs.Items.Count - 1);
+        // Last, so revealing the selection doesn't move the view.
+        Graph.SetView(state.Zoom, new Vector(state.PanX, state.PanY));
+    }
+
+    async Task OpenRepoAsync(string path)
+    {
+        SaveRepoState();
+        if (await _vm.OpenRepoAsync(path)) await RestoreViewStateAsync();
     }
 
     static ImageSource CreateAppIcon()
@@ -218,7 +308,7 @@ public partial class MainWindow : Window
         RepoDropdown.IsOpen = false;
         var dialog = new OpenFolderDialog { Title = "Choose a git repository folder" };
         if (dialog.ShowDialog(this) != true) return;
-        await _vm.OpenRepoAsync(dialog.FolderName);
+        await OpenRepoAsync(dialog.FolderName);
     }
 
     async void RemoveRepo_Click(object sender, RoutedEventArgs e)
@@ -232,7 +322,7 @@ public partial class MainWindow : Window
     {
         if (sender is not ListBoxItem { DataContext: RepoEntry entry }) return;
         RepoDropdown.IsOpen = false;
-        if (entry != _vm.CurrentRepo) await _vm.OpenRepoAsync(entry.Path);
+        if (entry != _vm.CurrentRepo) await OpenRepoAsync(entry.Path);
     }
 
     static RepoEntry? EntryFromMenu(object sender) =>
@@ -972,6 +1062,8 @@ public partial class MainWindow : Window
                 await Task.Delay(1200);
             }
             if (_options.LabelRadius is double labelRadius) LabelRadiusSlider.Value = labelRadius;
+            if (_options.SaveState is string saveFile && CaptureState() is RepoState captured)
+                RepoStateStore.Save(saveFile, captured);
             if (_options.Cursor is Point cursor) Graph.SimulateCursor(cursor);
             UpdateLayout();
             var bmp = new RenderTargetBitmap((int)RootGrid.ActualWidth, (int)RootGrid.ActualHeight, 96, 96, PixelFormats.Pbgra32);

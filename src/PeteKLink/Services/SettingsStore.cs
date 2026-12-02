@@ -23,6 +23,8 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public double? LeftPaneWidth { get; set; }
+    public double? RightPaneWidth { get; set; }
 }
 
 public static class SettingsStore

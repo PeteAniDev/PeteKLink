@@ -109,6 +109,7 @@ public sealed class GraphView : FrameworkElement
     RepoNode? _selected, _hover;
     double _zoom = 1;
     Point _pan;
+    int _newlyPlaced;
     bool _centerPending = true;
     double? _zoomTarget;
     Point? _panTarget;
@@ -141,6 +142,27 @@ public sealed class GraphView : FrameworkElement
     }
 
     public int VisibleNodeCount => _nodes.Count;
+
+    /// <summary>Positions of the nodes shown now, by path (overlay nodes by their graph key).</summary>
+    public IEnumerable<(string Path, double X, double Y)> NodePositions() =>
+        _nodes.Where(n => n.Placed).Select(n => (n.Path, n.X, n.Y));
+
+    /// <summary>Zoom and pan; the pan is relative to the middle of the view.</summary>
+    public (double Zoom, Vector Offset) GetView() =>
+        (_zoom, _centerPending ? new Vector() : _pan - new Point(ActualWidth / 2, ActualHeight / 2));
+
+    public void SetView(double zoom, Vector offset)
+    {
+        _zoomTarget = null;
+        _panTarget = null;
+        _zoom = Math.Clamp(zoom, 0.1, 4);
+        _pan = new Point(ActualWidth / 2, ActualHeight / 2) + offset;
+        _centerPending = ActualWidth <= 0;
+        _pendingOffset = _centerPending ? offset : null;
+        InvalidateVisual();
+    }
+
+    Vector? _pendingOffset;
 
     // ------------------------------------------------------------------ structure
 
@@ -177,11 +199,13 @@ public sealed class GraphView : FrameworkElement
             root.VX = root.VY = 0;
             root.Placed = true;
         }
+        _newlyPlaced = 0;
         Collect(root);
         CollectBugs(root);
         foreach (var n in _nodes) n.Degree = 0;
         foreach (var (p, c) in _links) { p.Degree++; c.Degree++; }
-        Reheat(0.8);
+        // Only new nodes need the full layout; otherwise (a refresh, a restored graph) settle gently.
+        Reheat(_newlyPlaced > 0 ? 0.8 : 0.12);
     }
 
     void Collect(RepoNode node)
@@ -210,6 +234,7 @@ public sealed class GraphView : FrameworkElement
                 c.Y = node.Y + Math.Sin(angle) * dist + (_rng.NextDouble() - 0.5) * 4;
                 c.VX = c.VY = 0;
                 c.Placed = true;
+                _newlyPlaced++;
             }
             _links.Add((node, c));
             Collect(c);
@@ -262,6 +287,7 @@ public sealed class GraphView : FrameworkElement
                 g.Y = cy + Math.Sin(a) * d;
                 g.VX = g.VY = 0;
                 g.Placed = true;
+                _newlyPlaced++;
             }
             _nodes.Add(g);
             foreach (var (n, manual) in targets) _bugLinks.Add((g, n, manual));
@@ -551,7 +577,8 @@ public sealed class GraphView : FrameworkElement
         dc.DrawRectangle(Palette.Canvas, null, new Rect(RenderSize));
         if (_centerPending && ActualWidth > 0)
         {
-            _pan = new Point(ActualWidth / 2, ActualHeight / 2);
+            _pan = new Point(ActualWidth / 2, ActualHeight / 2) + (_pendingOffset ?? new Vector());
+            _pendingOffset = null;
             _centerPending = false;
         }
         if (Root is null || _nodes.Count == 0) return;

@@ -143,7 +143,12 @@ public sealed class MainViewModel : ObservableObject
             Root = null;
             Commits.Clear();
             await LoadVersionsAsync(reset: true);
+            var state = LoadRepoState(root);
+            RestoredState = state;
+            if (state is not null) await RestoreVersionsAsync(state);
+            _pendingState = state;
             await ReloadAsync(refreshVersions: false);
+            _pendingState = null;
             return true;
         }
         catch (Exception ex)
@@ -182,6 +187,79 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public void SaveWindowSettings() => SaveSettings();
+
+    // ------------------------------------------------------------------ remembered state (per repository)
+
+    RepoState? _pendingState;
+
+    /// <summary>The state the open repository was restored from (for the window to restore its own parts).</summary>
+    public RepoState? RestoredState { get; private set; }
+
+    /// <summary>Snapshot checks: read the state from this file instead of the repository's (never saved).</summary>
+    public string? StateFileOverride { get; set; }
+
+    RepoState? LoadRepoState(string repoRoot)
+    {
+        if (StateFileOverride is not null) return RepoStateStore.Load(StateFileOverride);
+        return _persist ? RepoStateStore.Load(RepoStateStore.FileFor(repoRoot)) : null;
+    }
+
+    public void SaveRepoState(RepoState state)
+    {
+        if (_persist && Repo is not null) RepoStateStore.Save(RepoStateStore.FileFor(Repo.Root), state);
+    }
+
+    async Task RestoreVersionsAsync(RepoState state)
+    {
+        var current = await ResolveSavedAsync(state.Current, compared: false);
+        var compared = await ResolveSavedAsync(state.Compared, compared: true);
+        if (current is not null) CurrentVersion = current;
+        if (compared is not null) ComparedVersion = compared;
+    }
+
+    /// <summary>Finds a saved version again: a branch or tag that still exists, or a commit that is still in the repository.</summary>
+    async Task<VersionRef?> ResolveSavedAsync(SavedVersion? saved, bool compared)
+    {
+        if (saved is null || Repo is null) return null;
+        if (saved.Kind == VersionKind.None) return compared ? VersionRef.None : null;
+        if (saved.Kind == VersionKind.Commit)
+        {
+            if (saved.Ref is null) return null;
+            var check = await GitRunner.RunAsync(Repo.Root, "cat-file", "-e", saved.Ref + "^{commit}");
+            return check.Ok ? EnsureCommitVersion(saved.Ref, saved.Name, saved.Detail ?? "") : null;
+        }
+        var key = new VersionRef(saved.Kind, saved.Ref, saved.Name);
+        return Versions.FirstOrDefault(v => v.Equals(key));
+    }
+
+    /// <summary>Open folders, hidden nodes and positions from the saved state, applied to a freshly built tree.</summary>
+    static void ApplyTreeState(RepoNode root, RepoState state)
+    {
+        var graphExpanded = new HashSet<string>(state.GraphExpanded, StringComparer.Ordinal);
+        var treeExpanded = new HashSet<string>(state.TreeExpanded, StringComparer.Ordinal);
+        var hidden = new HashSet<string>(state.GraphHidden, StringComparer.Ordinal);
+        var shown = new HashSet<string>(state.GraphShown, StringComparer.Ordinal);
+        foreach (var n in root.SelfAndDescendants())
+        {
+            if (n.IsFolder)
+            {
+                n.GraphExpanded = n.IsRoot || graphExpanded.Contains(n.Path);
+                n.IsTreeExpanded = n.IsRoot || treeExpanded.Contains(n.Path);
+            }
+            if (hidden.Contains(n.Path)) n.GraphHidden = true;
+            else if (shown.Contains(n.Path)) n.GraphHidden = false;
+            ApplyPosition(n, state);
+        }
+    }
+
+    static void ApplyPosition(RepoNode n, RepoState state)
+    {
+        if (!state.Positions.TryGetValue(n.Path, out var xy) || xy.Length != 2) return;
+        n.X = xy[0];
+        n.Y = xy[1];
+        n.VX = n.VY = 0;
+        n.Placed = true;
+    }
 
     // ------------------------------------------------------------------ versions
 
@@ -316,6 +394,8 @@ public sealed class MainViewModel : ObservableObject
                 root.IsTreeExpanded = true;
             }
 
+            if (_pendingState is RepoState restoring) ApplyTreeState(root, restoring);
+
             var selectedPath = SelectedNode?.Path;
             LoadFileTypes(root);
             Root = root;
@@ -330,6 +410,13 @@ public sealed class MainViewModel : ObservableObject
             LoadBugs();
             await LoadNotesAsync(gen, repo, current, root);
             if (gen != _treeGen) return;
+            if (_pendingState is RepoState overlayState)
+            {
+                foreach (var b in Bugs) ApplyPosition(b.GraphNode, overlayState);
+                foreach (var n in Notes) ApplyPosition(n.GraphNode, overlayState);
+                UpdateVisibleBugs();
+                UpdateVisibleNotes();
+            }
 
             if (selectedPath is not null)
             {

@@ -8,7 +8,7 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 |---|---|
 | **PK / Tools / Settings** | Menus in the title bar: add/remove repositories, refresh, open Explorer or a terminal, graph options |
 | **Current repository** | Switch between added repositories, or add one |
-| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit |
+| **Current version** | The version shown: the working tree, HEAD, a branch, a remote branch, a tag or a commit (the latest 500 commits of all branches are listed; the filter also matches hashes) |
 | **Compared version** | What the current version is compared with (default: HEAD). Changed files and folders are colored |
 | **Refresh** | Reloads the repository (F5) |
 | **Directory** tab | The file tree, with a filter and a "changed only" toggle |
@@ -21,6 +21,7 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 
 - Click a node to select it. Double-click a folder to open or close it, or double-click a file to open it in File View.
 - Drag a node to move it. Drag the background to pan, and use the mouse wheel to zoom. `F` fits the graph to the view.
+- Right-click a node for: **View** (File View), **Open**, **Show in Explorer**, **Copy path** (relative to the repository folder, e.g. `src\PeteKLink\App.xaml`), **Copy file path** (full path) and **Hide**. A hidden node (and everything under it) is greyed out in the Directory tab; select it there to show it again.
 - Colors: green = added, orange = modified, red = deleted (dashed), purple = renamed.
 
 ## Build and run
@@ -38,5 +39,5 @@ Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%
 
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--compare REF] [--expand changes|all] [--fit] [--size 1400x860]`
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--expand changes|all] [--fit] [--size 1400x860]`
 renders the window to a PNG off-screen and exits, without touching settings.

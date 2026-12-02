@@ -47,6 +47,7 @@ public partial class MainWindow : Window
             _ = SelectNodeAsync(node, SelectionSource.Graph);
             CenterTabs.SelectedIndex = 1;
         };
+        Graph.NodeContextRequested += (_, node) => ShowNodeMenu(node);
 
         _vm.PropertyChanged += Vm_PropertyChanged;
         StateChanged += (_, _) => UpdateMaximizedLayout();
@@ -254,7 +255,9 @@ public partial class MainWindow : Window
         {
             var text = filterBox.Text.Trim();
             return text.Length == 0 || o is VersionRef v &&
-                (v.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || v.Detail.Contains(text, StringComparison.OrdinalIgnoreCase));
+                (v.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                 || v.Detail.Contains(text, StringComparison.OrdinalIgnoreCase)
+                 || (v.Ref?.StartsWith(text, StringComparison.OrdinalIgnoreCase) ?? false));
         };
         return view;
     }
@@ -453,27 +456,85 @@ public partial class MainWindow : Window
 
     void InspectorOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (NodeFullPath() is not string path) return;
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (_vm.SelectedNode is RepoNode node) OpenNode(node);
+    }
+
+    void InspectorExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedNode is RepoNode node) ShowNodeInExplorer(node);
+    }
+
+    /// <summary>Path relative to the repository folder, e.g. src\App.xaml (empty for the root).</summary>
+    static string RelativePath(RepoNode node) => node.Path.Replace('/', '\\');
+
+    string? FullPath(RepoNode node) =>
+        _vm.Repo is null ? null : node.IsRoot ? _vm.Repo.Root : Path.Combine(_vm.Repo.Root, RelativePath(node));
+
+    bool ExistsOnDisk(RepoNode node) => FullPath(node) is string p && (File.Exists(p) || Directory.Exists(p));
+
+    void OpenNode(RepoNode node)
+    {
+        if (FullPath(node) is not string path) return;
+        if (!ExistsOnDisk(node))
         {
-            _vm.Error = "This item does not exist in the working tree.";
+            _vm.Error = $"\"{RelativePath(node)}\" does not exist in the working tree.";
             return;
         }
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
-    void InspectorExplorer_Click(object sender, RoutedEventArgs e)
+    void ShowNodeInExplorer(RepoNode node)
     {
-        if (NodeFullPath() is not string path) return;
-        if (File.Exists(path) || Directory.Exists(path)) OpenInExplorer(path, select: true);
-        else if (_vm.SelectedNode?.Parent is RepoNode parent && _vm.Repo is not null)
-            OpenInExplorer(Path.Combine(_vm.Repo.Root, parent.Path.Replace('/', '\\')), select: false);
+        if (FullPath(node) is not string path) return;
+        if (ExistsOnDisk(node)) OpenInExplorer(path, select: !node.IsRoot);
+        else
+        {
+            // Not on disk (deleted, or only in another version): open the nearest folder that exists.
+            for (var p = node.Parent; p is not null; p = p.Parent)
+                if (ExistsOnDisk(p)) { OpenInExplorer(FullPath(p)!, select: false); return; }
+        }
     }
 
-    string? NodeFullPath() =>
-        _vm.Repo is null || _vm.SelectedNode is null
-            ? null
-            : Path.Combine(_vm.Repo.Root, _vm.SelectedNode.Path.Replace('/', '\\'));
+    void CopyText(string text)
+    {
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.COMException) { _vm.Error = "The clipboard is busy; try again."; }
+    }
+
+    void ShowNodeMenu(RepoNode node)
+    {
+        var menu = new ContextMenu { PlacementTarget = Graph, Placement = PlacementMode.MousePoint };
+
+        void Add(string header, Action action, bool enabled = true, string? gesture = null)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = gesture ?? "" };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+
+        Add("_View", () => CenterTabs.SelectedIndex = 1);
+        Add("_Open", () => OpenNode(node), ExistsOnDisk(node));
+        Add("Show in _Explorer", () => ShowNodeInExplorer(node));
+        menu.Items.Add(new Separator());
+        Add("Copy _path", () => CopyText(RelativePath(node)), !node.IsRoot);
+        Add("Copy _file path", () => { if (FullPath(node) is string p) CopyText(p); });
+        menu.Items.Add(new Separator());
+        Add("_Hide", () => HideNode(node), !node.IsRoot);
+
+        menu.IsOpen = true;
+    }
+
+    void HideNode(RepoNode node)
+    {
+        Graph.Hide(node);
+        // Clear the selection so that clicking the node in the directory selects it again (and shows it).
+        var selected = _vm.SelectedNode;
+        if (selected is not null && (selected == node || selected.Ancestors().Contains(node)))
+        {
+            selected.IsTreeSelected = false;
+            _vm.ClearSelection();
+        }
+    }
 
     static void OpenInExplorer(string path, bool select)
     {
@@ -487,14 +548,16 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (_options.Compare is string compare)
-            {
-                var v = _vm.ComparedVersions.FirstOrDefault(x =>
-                    string.Equals(x.Name, compare, StringComparison.OrdinalIgnoreCase) || x.Ref == compare);
-                if (v is not null) await _vm.SetVersionsAsync(_vm.CurrentVersion, v);
-            }
+            VersionRef? Find(IEnumerable<VersionRef> list, string? name) => name is null ? null : list.FirstOrDefault(x =>
+                string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) || x.Ref == name);
+            var current = Find(_vm.Versions, _options.Current) ?? _vm.CurrentVersion;
+            var compared = Find(_vm.ComparedVersions, _options.Compare) ?? _vm.ComparedVersion;
+            await _vm.SetVersionsAsync(current, compared);
+
             if (_options.Expand == "all") Graph.ExpandAll();
             else if (_options.Expand == "changes") Graph.ExpandChanged();
+            foreach (var hide in _options.Hide)
+                if (_vm.Root?.Find(hide) is RepoNode hidden) HideNode(hidden);
 
             if (_options.SelectPath is string sel && _vm.Root?.Find(sel) is RepoNode node)
                 await SelectNodeAsync(node, SelectionSource.Code);

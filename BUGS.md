@@ -5,3 +5,5 @@
 - **Big repos:** the repulsion force is O(n²) per frame. "Expand all" on a repo with thousands of files may stutter. A Barnes-Hut quadtree would fix it.
 - **History of the working tree** shows HEAD's log and is labeled "Working tree". It might be clearer to label it with the branch name.
 - **Line endings:** CRLF/LF differences show up as whole-line changes (git's default diff); there's no "ignore whitespace" option yet.
+- **Node right-click menu** is untested by hand (popups do not show in snapshots). Hide/unhide and commit comparison were checked via `--hide` / `--current` / `--compare` snapshots.
+- **Hidden nodes are not saved:** they reset when you switch repositories or restart the app (they do survive Refresh and version changes).

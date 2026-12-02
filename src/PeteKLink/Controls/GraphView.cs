@@ -40,6 +40,9 @@ public sealed class GraphView : FrameworkElement
     /// <summary>Raised when the user double-clicks a file.</summary>
     public event EventHandler<RepoNode>? NodeActivated;
 
+    /// <summary>Raised when the user right-clicks a node (after it was selected and NodeClicked raised).</summary>
+    public event EventHandler<RepoNode>? NodeContextRequested;
+
     // ---- simulation constants (d3-force style) ----
     const double ChargeStrength = -260;
     const double ChargeMaxDistance2 = 420 * 420;
@@ -152,6 +155,7 @@ public sealed class GraphView : FrameworkElement
         for (int i = 0; i < n; i++)
         {
             var c = kids[i];
+            if (c.GraphHidden) continue;
             if (!c.Placed)
             {
                 double angle = node.Parent is null
@@ -182,12 +186,27 @@ public sealed class GraphView : FrameworkElement
         Rebuild();
     }
 
-    /// <summary>Opens every collapsed ancestor so that the node is visible, then selects it.</summary>
+    /// <summary>Hides the node and everything under it from the graph.</summary>
+    public void Hide(RepoNode node)
+    {
+        if (node.IsRoot) return;
+        node.GraphHidden = true;
+        foreach (var n in node.SelfAndDescendants()) n.Placed = false;
+        if (_selected is not null && (_selected == node || _selected.Ancestors().Contains(node))) _selected = null;
+        if (_hover is not null && (_hover == node || _hover.Ancestors().Contains(node))) _hover = null;
+        Rebuild();
+    }
+
+    /// <summary>Shows the node again if it or an ancestor was hidden, opens every collapsed ancestor, then selects it.</summary>
     public void Reveal(RepoNode node, bool center)
     {
         bool changed = false;
+        if (node.GraphHidden) { node.GraphHidden = false; changed = true; }
         foreach (var a in node.Ancestors())
+        {
             if (!a.GraphExpanded) { a.GraphExpanded = true; changed = true; }
+            if (a.GraphHidden) { a.GraphHidden = false; changed = true; }
+        }
         if (changed) Rebuild();
         SelectedNode = node;
         if (center) CenterOn(node, onlyIfOutside: true);
@@ -620,6 +639,16 @@ public sealed class GraphView : FrameworkElement
             SelectedNode = node;
             NodeClicked?.Invoke(this, node);
         }
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        var hit = HitTest(e.GetPosition(this));
+        if (hit is null) return;
+        SelectedNode = hit;
+        NodeClicked?.Invoke(this, hit);
+        NodeContextRequested?.Invoke(this, hit);
         e.Handled = true;
     }
 

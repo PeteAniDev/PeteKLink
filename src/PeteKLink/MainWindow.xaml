@@ -256,7 +256,7 @@
                         <TextBox x:Name="CurrentVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
                                  Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
                         <ListBox x:Name="CurrentVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
-                                 ItemTemplate="{StaticResource VersionTemplate}">
+                                 ItemTemplate="{StaticResource VersionTemplate}" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                             <ListBox.GroupStyle>
                                 <StaticResource ResourceKey="VersionGroupStyle"/>
                             </ListBox.GroupStyle>
@@ -285,7 +285,7 @@
                         <TextBox x:Name="ComparedVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
                                  Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
                         <ListBox x:Name="ComparedVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
-                                 ItemTemplate="{StaticResource VersionTemplate}">
+                                 ItemTemplate="{StaticResource VersionTemplate}" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                             <ListBox.GroupStyle>
                                 <StaticResource ResourceKey="VersionGroupStyle"/>
                             </ListBox.GroupStyle>
@@ -394,6 +394,13 @@
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsRoot}" Value="True">
                                             <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding GraphHidden}" Value="True">
+                                            <Setter TargetName="NameText" Property="FontStyle" Value="Italic"/>
+                                            <Setter TargetName="NameText" Property="Opacity" Value="0.5"/>
+                                            <Setter TargetName="Icon" Property="Opacity" Value="0.5"/>
+                                            <Setter TargetName="FolderIcon" Property="Opacity" Value="0.5"/>
+                                            <Setter TargetName="NameText" Property="ToolTip" Value="Hidden in the graph: select it to show it again"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding Change}" Value="{x:Static m:ChangeKind.Deleted}">
                                             <Setter TargetName="NameText" Property="Foreground" Value="{StaticResource TextMutedBrush}"/>

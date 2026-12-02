@@ -10,6 +10,7 @@ public enum InspectorKind { None, Node, Commit }
 public sealed class MainViewModel : ObservableObject
 {
     const int HistoryLimit = 1000;
+    const int VersionCommitLimit = 500;
 
     readonly AppSettings _settings;
     readonly bool _persist;
@@ -190,7 +191,8 @@ public sealed class MainViewModel : ObservableObject
         var branchTask = repo.GetCurrentBranchAsync();
         var headTask = repo.GetHeadAsync();
         var refsTask = repo.GetRefsAsync();
-        await Task.WhenAll(branchTask, headTask, refsTask);
+        var commitsTask = repo.GetLogAsync("--all", VersionCommitLimit);
+        await Task.WhenAll(branchTask, headTask, refsTask, commitsTask);
         var branch = branchTask.Result;
         var head = headTask.Result;
         _hasHead = head is not null;
@@ -204,6 +206,10 @@ public sealed class MainViewModel : ObservableObject
             list.Add(new VersionRef(VersionKind.Head, "HEAD", "HEAD",
                 branch is not null ? $"Last commit on {branch} ({head[..7]})" : $"Detached at {head[..7]}"));
         list.AddRange(refsTask.Result);
+        // Recent commits of every branch, newest first, so any two commits can be compared.
+        foreach (var c in commitsTask.Result)
+            list.Add(CommitVersion(c.Hash, c.ShortHash, $"{c.Subject} · {c.RelativeDate}"));
+        // Commits picked earlier (e.g. from History) that are older than the list keep their entry.
         list.AddRange(Versions.Where(v => v.Kind == VersionKind.Commit && !list.Contains(v)));
 
         Versions.Clear();
@@ -223,13 +229,17 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public VersionRef VersionForCommit(CommitInfo commit) => EnsureCommitVersion(commit.Hash, commit.ShortHash, commit.Subject);
+    static VersionRef CommitVersion(string hash, string shortHash, string detail) =>
+        new(VersionKind.Commit, hash, shortHash, detail);
+
+    public VersionRef VersionForCommit(CommitInfo commit) =>
+        EnsureCommitVersion(commit.Hash, commit.ShortHash, $"{commit.Subject} · {commit.RelativeDate}");
 
     VersionRef EnsureCommitVersion(string hash, string shortHash, string detail)
     {
         var existing = Versions.FirstOrDefault(v => v.Kind == VersionKind.Commit && v.Ref == hash);
         if (existing is not null) return existing;
-        var v = new VersionRef(VersionKind.Commit, hash, shortHash, detail);
+        var v = CommitVersion(hash, shortHash, detail);
         Versions.Add(v);
         ComparedVersions.Add(v);
         return v;

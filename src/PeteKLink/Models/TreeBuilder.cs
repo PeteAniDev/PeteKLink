@@ -98,6 +98,7 @@ public static class TreeBuilder
             if (!old.TryGetValue(n.Path, out var o)) continue;
             n.IsTreeExpanded = o.IsTreeExpanded;
             if (n.IsFolder == o.IsFolder) n.GraphExpanded = o.GraphExpanded;
+            n.GraphHidden = o.GraphHidden;
             n.X = o.X;
             n.Y = o.Y;
             n.Placed = o.Placed;

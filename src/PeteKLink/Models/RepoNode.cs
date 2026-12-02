@@ -79,6 +79,15 @@ public sealed class RepoNode : INotifyPropertyChanged
 
     public string GraphToggleText => GraphExpanded ? "Collapse in graph" : "Expand in graph";
 
+    bool _graphHidden;
+
+    /// <summary>Hidden from the graph (with everything under it). Selecting it in the directory shows it again.</summary>
+    public bool GraphHidden
+    {
+        get => _graphHidden;
+        set { if (_graphHidden != value) { _graphHidden = value; OnChanged(); } }
+    }
+
     internal double X, Y, VX, VY;
     internal bool Placed;
     internal int Degree;

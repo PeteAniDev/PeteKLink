@@ -6,7 +6,7 @@ namespace PeteKLink.Services;
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -30,6 +30,8 @@ public sealed class StartupOptions
     public string? RenameBug { get; private set; }
     public string? LinkBug { get; private set; }
     public string? UnlinkBug { get; private set; }
+    public string? BugStatus { get; private set; }
+    public bool DeleteBug { get; private set; }
     /// <summary>Hide these file types in the graph (comma separated, e.g. ".meta,.png").</summary>
     public string? HideTypes { get; private set; }
     public bool Notes { get; private set; }
@@ -66,6 +68,8 @@ public sealed class StartupOptions
                 case "--rename-bug": o.RenameBug = Next(); break;
                 case "--link-bug": o.LinkBug = Next(); break;
                 case "--unlink-bug": o.UnlinkBug = Next(); break;
+                case "--bug-status": o.BugStatus = Next(); break;
+                case "--delete-bug": o.DeleteBug = true; break;
                 case "--hide-types": o.HideTypes = Next(); break;
                 case "--notes": o.Notes = true; break;
                 case "--label-radius": o.LabelRadius = double.TryParse(Next(), System.Globalization.CultureInfo.InvariantCulture, out var lr) ? lr : null; break;

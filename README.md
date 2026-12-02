@@ -32,6 +32,10 @@ The **Bugs (N)** button at the top left of the Graph View (off by default) draws
 
 - **Links:** a bug connects to the files and folders it names in backticks, shown dashed (*mentioned*). Paths, file names, and code names like `PPLaser.Start` (matched to `PPLaser.*`) all count. Unity `.meta` files are skipped. To link something yourself, **Ctrl+drag** from the bug to a node or back, or right-click a file or folder and choose **Link to bug**. This adds it to the bug's `**Related:**` line in BUGS.md, and the link is drawn solid (*linked*). Remove it with the × in the Inspector, or by clicking the bug again in **Link to bug**. A file inside a collapsed folder links to that folder.
 - **Rename:** select a bug and edit its name in the Inspector, then press Enter or **Rename**. Esc undoes. Right-click > Rename, F2 or a double-click also starts a rename. Only the title in BUGS.md changes; the date and the rest of the entry stay.
+- **Status and delete** (right-click a bug): open bugs offer **Fix** and **Ignore**, fixed bugs **Reopen** and **Ignore**, and ignored bugs **Open** and **Fix**. The entry moves in BUGS.md:
+  - Fix and Ignore put it at the top of `## Fixed` / `## Ignored`, which is added at the end of the file if missing.
+  - Reopen and Open put it at the top of `## Open`; a file without sections gets it at the end of its main list.
+  - **Delete…** asks first, then removes the whole entry.
 - Edits re-read BUGS.md first, so changes made in an editor in the meantime are kept.
 
 ### Notes overlay (CLAUDE.md)
@@ -57,5 +61,5 @@ Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%
 
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]`
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]`
 renders the window to a PNG off-screen and exits, without touching settings. The `--rename-bug`, `--link-bug` and `--unlink-bug` options **edit BUGS.md**, so only use them on a scratch copy.

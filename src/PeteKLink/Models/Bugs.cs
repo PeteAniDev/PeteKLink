@@ -228,12 +228,130 @@ public static partial class BugDocument
         });
     }
 
+    /// <summary>Deletes the entry (and one blank line after it).</summary>
+    public static void Delete(string path, BugEntry bug) => Edit(path, bug, (lines, span) => RemoveEntry(lines, span));
+
+    /// <summary>Moves the entry to the section for <paramref name="status"/>: the top of <c>## Fixed</c> / <c>## Ignored</c>
+    /// (added at the end when missing), or <c>## Open</c> (or, without one, the list before the first <c>##</c> section).</summary>
+    public static void SetStatus(string path, BugEntry bug, BugStatus status)
+    {
+        if (bug.Status == status) return;
+        Edit(path, bug, (lines, span) =>
+        {
+            var block = RemoveEntry(lines, span);
+            if (span.Heading) InsertHeadingEntry(lines, block, status);
+            else InsertBulletEntry(lines, block, status);
+        });
+    }
+
+    static List<string> RemoveEntry(List<string> lines, Span span)
+    {
+        var block = lines.GetRange(span.Start, span.End - span.Start);
+        int count = span.End - span.Start;
+        if (span.Heading && span.End < lines.Count && string.IsNullOrWhiteSpace(lines[span.End])) count++;
+        lines.RemoveRange(span.Start, count);
+        // Don't leave two blank lines where the entry was (e.g. a section that is now empty).
+        int at = span.Start;
+        if (at > 0 && at < lines.Count && string.IsNullOrWhiteSpace(lines[at - 1]) && string.IsNullOrWhiteSpace(lines[at]))
+            lines.RemoveAt(at);
+        return block;
+    }
+
+    static string SectionTitle(BugStatus status) => status switch
+    {
+        BugStatus.Fixed => "## Fixed",
+        BugStatus.Ignored => "## Ignored",
+        _ => "## Open",
+    };
+
+    /// <summary>The <c>##</c> heading line for the status, or -1. Open only counts a heading that says "open".</summary>
+    static int FindSection(List<string> lines, BugStatus status)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (!lines[i].StartsWith("## ", StringComparison.Ordinal)) continue;
+            var title = lines[i][3..];
+            if (status == BugStatus.Open ? title.Contains("open", StringComparison.OrdinalIgnoreCase) : StatusFor(title) == status)
+                return i;
+        }
+        return -1;
+    }
+
+    static int FirstSection(List<string> lines) => lines.FindIndex(l => l.StartsWith("## ", StringComparison.Ordinal));
+
+    static int SkipBlank(List<string> lines, int i)
+    {
+        while (i < lines.Count && string.IsNullOrWhiteSpace(lines[i])) i++;
+        return i;
+    }
+
+    /// <summary>Adds "## Fixed"/"## Ignored" at the end of the file and returns its line.</summary>
+    static int AppendSection(List<string> lines, BugStatus status)
+    {
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1])) lines.RemoveAt(lines.Count - 1);
+        lines.Add("");
+        lines.Add(SectionTitle(status));
+        lines.Add("");
+        return lines.Count - 2;
+    }
+
+    // "### date: title" entries: a blank line after each, newest first in their section.
+    static void InsertHeadingEntry(List<string> lines, List<string> block, BugStatus status)
+    {
+        int section = FindSection(lines, status);
+        int at;
+        if (section >= 0) at = SkipBlank(lines, section + 1);
+        else if (status == BugStatus.Open)
+        {
+            // No "## Open": the top of the file's first entries, before any section.
+            int first = lines.FindIndex(l => l.StartsWith("### ", StringComparison.Ordinal));
+            int firstSection = FirstSection(lines);
+            at = first >= 0 && (firstSection < 0 || first < firstSection) ? first : firstSection >= 0 ? firstSection : lines.Count;
+        }
+        else at = SkipBlank(lines, AppendSection(lines, status) + 1);
+
+        var insert = new List<string>(block);
+        if (at > 0 && !string.IsNullOrWhiteSpace(lines[at - 1])) insert.Insert(0, "");
+        if (at < lines.Count) insert.Add("");
+        lines.InsertRange(at, insert);
+    }
+
+    // "- **title** text" bullets: one list per section, no blank lines between bullets.
+    static void InsertBulletEntry(List<string> lines, List<string> block, BugStatus status)
+    {
+        int section = FindSection(lines, status);
+        int at;
+        if (section >= 0) at = SkipBlank(lines, section + 1);
+        else if (status == BugStatus.Open)
+        {
+            // No "## Open": the end of the list before the first section.
+            int end = FirstSection(lines);
+            if (end < 0) end = lines.Count;
+            at = end;
+            while (at > 0 && string.IsNullOrWhiteSpace(lines[at - 1])) at--;
+            if (at > 0 && lines[at - 1].StartsWith('#'))
+            {
+                // Only a title so far: leave a blank line under it.
+                lines.Insert(at, "");
+                at++;
+            }
+        }
+        else at = SkipBlank(lines, AppendSection(lines, status) + 1);
+
+        var insert = new List<string>(block);
+        bool sectionEmpty = at >= lines.Count || lines[at].StartsWith('#');
+        if (sectionEmpty && at < lines.Count) insert.Add("");
+        lines.InsertRange(at, insert);
+    }
+
     static void Edit(string path, BugEntry bug, Action<List<string>, Span> edit)
     {
         var (lines, newline, encoding) = Read(path);
         var span = Parse(lines).FirstOrDefault(s => lines[s.Start] == bug.TitleLine)
                    ?? throw new InvalidOperationException($"\"{bug.Title}\" was not found in BUGS.md: it may have been edited. Refresh and try again.");
+        bool endsWithNewline = lines.Count > 0 && lines[^1].Length == 0;
         edit(lines, span);
+        if (endsWithNewline && (lines.Count == 0 || lines[^1].Length != 0)) lines.Add("");
         File.WriteAllText(path, string.Join(newline, lines), encoding);
     }
 

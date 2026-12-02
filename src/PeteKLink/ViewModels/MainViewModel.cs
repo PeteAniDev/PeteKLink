@@ -713,6 +713,35 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Moves the bug to the Open / Fixed / Ignored section of BUGS.md.</summary>
+    public async Task SetBugStatusAsync(BugEntry bug, BugStatus status)
+    {
+        if (BugFilePath is null || bug.Status == status) return;
+        try
+        {
+            BugDocument.SetStatus(BugFilePath, bug, status);
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    public async Task DeleteBugAsync(BugEntry bug)
+    {
+        if (BugFilePath is null) return;
+        try
+        {
+            BugDocument.Delete(BugFilePath, bug);
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
     public async Task LinkBugAsync(BugEntry bug, RepoNode node)
     {
         if (BugFilePath is null || node.IsRoot || node.Bug is not null) return;

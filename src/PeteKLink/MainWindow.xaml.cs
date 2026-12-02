@@ -604,8 +604,34 @@ public partial class MainWindow : Window
         Add("_Rename", () => BeginRenameBug(bug), "F2");
         Add("Open _BUGS.md", () => OpenBugFile_Click(this, new RoutedEventArgs()));
         menu.Items.Add(new Separator());
+        // Each status offers the other two.
+        switch (bug.Status)
+        {
+            case BugStatus.Open:
+                Add("_Fix", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Fixed));
+                Add("_Ignore", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Ignored));
+                break;
+            case BugStatus.Fixed:
+                Add("Re_open", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Open));
+                Add("_Ignore", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Ignored));
+                break;
+            default:
+                Add("_Open", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Open));
+                Add("_Fix", () => _ = _vm.SetBugStatusAsync(bug, BugStatus.Fixed));
+                break;
+        }
+        menu.Items.Add(new Separator());
         Add("Copy _name", () => CopyText(bug.Title));
+        menu.Items.Add(new Separator());
+        Add("_Delete…", () => _ = DeleteBugAsync(bug));
         menu.IsOpen = true;
+    }
+
+    async Task DeleteBugAsync(BugEntry bug)
+    {
+        var answer = MessageBox.Show(this, $"Delete \"{bug.Title}\" from BUGS.md?\n\nThe whole entry is removed from the file.",
+            "Delete bug", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes) await _vm.DeleteBugAsync(bug);
     }
 
     /// <summary>"Link to bug" submenu for a file or folder: checked bugs have it on their Related line.</summary>
@@ -920,7 +946,14 @@ public partial class MainWindow : Window
                     await ToggleBugLinkAsync(Current(), linkNode, forceLink: true);
                 if (_options.UnlinkBug is string unlinkPath)
                     await _vm.UnlinkBugAsync(Current(), unlinkPath);
-                if (_vm.SelectedBug is null) SelectBug(Current());
+                if (_options.BugStatus is string statusName && Enum.TryParse<BugStatus>(statusName, true, out var newStatus))
+                    await _vm.SetBugStatusAsync(Current(), newStatus);
+                if (_options.DeleteBug)
+                {
+                    await _vm.DeleteBugAsync(Current());
+                    title = "";
+                }
+                if (_vm.SelectedBug is null && _vm.Bugs.Any(b => b.Title == title)) SelectBug(Current());
             }
 
             if (_options.LeftTab == "history") LeftTabs.SelectedIndex = 1;

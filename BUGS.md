@@ -18,3 +18,4 @@
 - **Layout-block detection is a heuristic:** a code block counts as a layout when at least 2 names are listed and half or more of them exist in the tree. A real code sample that happens to name files could be read as one; a layout whose names mostly don't exist (renamed files) is ignored.
 - **Big CLAUDE.md sections link many files** (e.g. Meowmunitions' Architecture: ~25), which crowds the graph around that note.
 - **Name distance slider untested by hand:** dragging the slider and moving the mouse over the graph were not tried; the effect was checked as rendered images with a simulated cursor (--label-radius / --cursor).
+- **Bug status/delete menu untested by hand:** the right-click items and the Delete confirmation were not clicked; moving and deleting were checked through the same code (--bug-status / --delete-bug) on scratch copies of PeteKlip's and Plonky's BUGS.md. Reopening the last bug of a section leaves its empty heading (e.g. `## Fixed`) in place.

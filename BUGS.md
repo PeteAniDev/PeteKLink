@@ -17,3 +17,4 @@
 - **Notes overlay clicks untested by hand:** the Notes toggle, clicking/double-clicking/right-clicking a note and the Inspector's "Mentioned in" links were not clicked. Selection and rendering were checked as images (--notes / --note N / --select) on SlimeProblem, Meowmunitions, PeteKlip and a scratch repo with a nested CLAUDE.md.
 - **Layout-block detection is a heuristic:** a code block counts as a layout when at least 2 names are listed and half or more of them exist in the tree. A real code sample that happens to name files could be read as one; a layout whose names mostly don't exist (renamed files) is ignored.
 - **Big CLAUDE.md sections link many files** (e.g. Meowmunitions' Architecture: ~25), which crowds the graph around that note.
+- **Name distance slider untested by hand:** dragging the slider and moving the mouse over the graph were not tried; the effect was checked as rendered images with a simulated cursor (--label-radius / --cursor).

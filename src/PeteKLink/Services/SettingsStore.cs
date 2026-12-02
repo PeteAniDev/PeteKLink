@@ -7,6 +7,8 @@ public sealed class AppSettings
     public List<string> Repositories { get; set; } = new();
     public string? LastRepository { get; set; }
     public bool ShowGraphLabels { get; set; } = true;
+    /// <summary>Screen pixels from the cursor within which node names show; null = all names.</summary>
+    public double? LabelRadius { get; set; }
     public bool HideGitignoreFiles { get; set; } = true;
     public bool ShowBugs { get; set; }
     public bool ShowOpenBugs { get; set; } = true;

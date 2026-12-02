@@ -1,10 +1,12 @@
+using System.Windows;
+
 namespace PeteKLink.Services;
 
 /// <summary>
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .a,.b] [--notes] [--note N]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -32,6 +34,9 @@ public sealed class StartupOptions
     public string? HideTypes { get; private set; }
     public bool Notes { get; private set; }
     public int? NoteIndex { get; private set; }
+    /// <summary>Name distance in px, and where the cursor is (graph coordinates), for checking it.</summary>
+    public double? LabelRadius { get; private set; }
+    public Point? Cursor { get; private set; }
     public int Width { get; private set; } = 1400;
     public int Height { get; private set; } = 860;
 
@@ -63,6 +68,13 @@ public sealed class StartupOptions
                 case "--unlink-bug": o.UnlinkBug = Next(); break;
                 case "--hide-types": o.HideTypes = Next(); break;
                 case "--notes": o.Notes = true; break;
+                case "--label-radius": o.LabelRadius = double.TryParse(Next(), System.Globalization.CultureInfo.InvariantCulture, out var lr) ? lr : null; break;
+                case "--cursor":
+                    var xy = Next().Split(',');
+                    if (xy.Length == 2 && double.TryParse(xy[0], System.Globalization.CultureInfo.InvariantCulture, out var cx)
+                        && double.TryParse(xy[1], System.Globalization.CultureInfo.InvariantCulture, out var cy))
+                        o.Cursor = new Point(cx, cy);
+                    break;
                 case "--note": o.Notes = true; o.NoteIndex = int.TryParse(Next(), out var ni) ? ni : null; break;
                 case "--size":
                     var parts = Next().Split('x');

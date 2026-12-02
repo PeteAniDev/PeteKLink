@@ -34,6 +34,28 @@ public sealed class GraphView : FrameworkElement
         set => SetValue(ShowLabelsProperty, value);
     }
 
+    public static readonly DependencyProperty LabelRadiusProperty = DependencyProperty.Register(
+        nameof(LabelRadius), typeof(double), typeof(GraphView),
+        new FrameworkPropertyMetadata(double.PositiveInfinity, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Names are drawn only for nodes this many screen pixels from the cursor (infinity = every name).
+    /// The selected and hovered nodes always show theirs.</summary>
+    public double LabelRadius
+    {
+        get => (double)GetValue(LabelRadiusProperty);
+        set => SetValue(LabelRadiusProperty, value);
+    }
+
+    /// <summary>The cursor over the graph, for <see cref="LabelRadius"/> (null when it is outside).</summary>
+    Point? _cursor;
+
+    /// <summary>For snapshot checks: pretend the cursor is at this point of the graph.</summary>
+    public void SimulateCursor(Point? point)
+    {
+        _cursor = point;
+        InvalidateVisual();
+    }
+
     /// <summary>Raised when the user clicks a node.</summary>
     public event EventHandler<RepoNode>? NodeClicked;
 
@@ -668,20 +690,37 @@ public sealed class GraphView : FrameworkElement
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         bool showAll = _zoom >= 0.45;
+        double radius = LabelRadius;
+        bool limited = !double.IsInfinity(radius);
         foreach (var n in _nodes)
         {
-            bool important = n.IsFolder || n.Overlay is not null || n == _selected || n == _hover;
-            if (!showAll && !important) continue;
-            if (_zoom < 0.22 && n != _selected && n != _hover && !n.IsRoot) continue;
+            bool always = n == _selected || n == _hover;
+            var s = ToScreen(new Point(n.X, n.Y));
+            double opacity = 1;
+            if (limited && !always)
+            {
+                // Near the cursor every name shows, whatever the zoom; names fade out over the last quarter.
+                if (_cursor is not Point c) continue;
+                double d = (s - c).Length;
+                if (d > radius) continue;
+                opacity = Math.Clamp((radius - d) / Math.Max(1, radius * 0.25), 0, 1);
+            }
+            else if (!limited)
+            {
+                bool important = n.IsFolder || n.Overlay is not null || always;
+                if (!showAll && !important) continue;
+                if (_zoom < 0.22 && !always && !n.IsRoot) continue;
+            }
 
             var text = GetLabel(n, dpi);
             double r = Radius(n) * _zoom;
-            var s = ToScreen(new Point(n.X, n.Y));
             var origin = new Point(s.X + r * 0.75 + 4, s.Y + r * 0.45);
             if (origin.X > ActualWidth || origin.Y > ActualHeight || origin.X + text.Width < 0 || origin.Y + text.Height < 0) continue;
+            if (opacity < 1) dc.PushOpacity(opacity);
             dc.DrawRoundedRectangle(Palette.LabelHalo, null,
                 new Rect(origin.X - 2, origin.Y, text.Width + 4, text.Height), 3, 3);
             dc.DrawText(text, origin);
+            if (opacity < 1) dc.Pop();
         }
     }
 
@@ -781,6 +820,8 @@ public sealed class GraphView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         var p = e.GetPosition(this);
+        _cursor = p;
+        if (!double.IsInfinity(LabelRadius) && ShowLabels) InvalidateVisual();
         if (_linkFrom is not null)
         {
             _linkPoint = p;
@@ -878,6 +919,8 @@ public sealed class GraphView : FrameworkElement
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
+        _cursor = null;
+        if (!double.IsInfinity(LabelRadius)) InvalidateVisual();
         if (_hover is not null)
         {
             _hover = null;

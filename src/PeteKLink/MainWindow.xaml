@@ -512,6 +512,19 @@
                             </Border>
                             </StackPanel>
 
+                            <!-- how near the cursor a node must be for its name to show -->
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" Padding="10,6"
+                                    Background="#F2FFFFFF" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
+                                    ToolTip="Show a node's name only while the cursor is this close to it. All: every name, as before. The selected and hovered nodes always show theirs.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Name distance" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Slider x:Name="LabelRadiusSlider" Width="150" Margin="10,0,8,0" VerticalAlignment="Center"
+                                            Minimum="40" Maximum="640" SmallChange="10" LargeChange="60" TickFrequency="20"
+                                            IsSnapToTickEnabled="True" Value="640" ValueChanged="LabelRadius_ValueChanged"/>
+                                    <TextBlock x:Name="LabelRadiusText" Text="All" Width="44" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
                             <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,7"
                                     Background="#F2FFFFFF" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
                                     IsHitTestVisible="False">

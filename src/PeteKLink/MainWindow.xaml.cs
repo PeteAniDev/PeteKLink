@@ -35,6 +35,8 @@ public partial class MainWindow : Window
         SetupVersionPickers();
 
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
+        LabelRadiusSlider.Value = vm.Settings.LabelRadius is double radius ? Math.Clamp(radius, 40, 620) : LabelRadiusSlider.Maximum;
+        ApplyLabelRadius();
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
         HideGitignoreMenu.IsChecked = vm.Settings.HideGitignoreFiles;
         Graph.NodeClicked += (_, node) =>
@@ -646,6 +648,24 @@ public partial class MainWindow : Window
     void ExpandChanges_Click(object sender, RoutedEventArgs e) => Graph.ExpandChanged();
     void CollapseAll_Click(object sender, RoutedEventArgs e) => Graph.CollapseAll();
 
+    // The slider's top value means "every name".
+    double? SliderLabelRadius => LabelRadiusSlider.Value >= LabelRadiusSlider.Maximum ? null : LabelRadiusSlider.Value;
+
+    void ApplyLabelRadius()
+    {
+        var radius = SliderLabelRadius;
+        Graph.LabelRadius = radius ?? double.PositiveInfinity;
+        LabelRadiusText.Text = radius is double r ? $"{r:0} px" : "All";
+    }
+
+    void LabelRadius_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (LabelRadiusText is null || Graph is null) return; // still loading the XAML
+        ApplyLabelRadius();
+        _vm.Settings.LabelRadius = SliderLabelRadius;
+        _vm.SaveWindowSettings();
+    }
+
     void ShowLabels_Click(object sender, RoutedEventArgs e)
     {
         Graph.ShowLabels = ShowLabelsMenu.IsChecked;
@@ -918,6 +938,8 @@ public partial class MainWindow : Window
                 Graph.FitToView();
                 await Task.Delay(1200);
             }
+            if (_options.LabelRadius is double labelRadius) LabelRadiusSlider.Value = labelRadius;
+            if (_options.Cursor is Point cursor) Graph.SimulateCursor(cursor);
             UpdateLayout();
             var bmp = new RenderTargetBitmap((int)RootGrid.ActualWidth, (int)RootGrid.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bmp.Render(RootGrid);

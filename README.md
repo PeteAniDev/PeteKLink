@@ -23,6 +23,7 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 - Drag a node to move it. Drag the background to pan, and use the mouse wheel to zoom. `F` fits the graph to the view.
 - Right-click a node for: **View** (File View), **Open**, **Show in Explorer**, **Copy path** (relative to the repository folder, e.g. `src\PeteKLink\App.xaml`), **Copy file path** (full path) and **Hide**. `.gitignore` files start hidden (Settings > Hide .gitignore files in graph). A hidden node (and everything under it) is greyed out in the Directory tab; select it there to show it again.
 - Colors: green = added, orange = modified, red = deleted (dashed), purple = renamed.
+- **Name distance** (bottom right slider): show a node's name only while the cursor is within that many pixels of it, from 40 to 620 px. Names fade out near the edge of the range. At the far right, **All** shows every name as before; this is the default. The selected and hovered nodes always show their names. The setting is remembered.
 - **File types** (top right, collapsible): every extension in the current version with its file count, most common first. Untick a type to hide its files from the graph. Right-click a type to show only that type. **Show all** and **Hide all** do what they say. The hidden types are remembered per repository. A hidden-type file selected in the Directory tab is still shown until you select another.
 
 ### Bug overlay (BUGS.md)
@@ -56,5 +57,5 @@ Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%
 
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .meta,.png]`
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--cursor X,Y]`
 renders the window to a PNG off-screen and exits, without touching settings. The `--rename-bug`, `--link-bug` and `--unlink-bug` options **edit BUGS.md**, so only use them on a scratch copy.

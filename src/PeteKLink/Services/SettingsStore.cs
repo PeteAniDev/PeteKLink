@@ -1,0 +1,50 @@
+using System.Text.Json;
+
+namespace PeteKLink.Services;
+
+public sealed class AppSettings
+{
+    public List<string> Repositories { get; set; } = new();
+    public string? LastRepository { get; set; }
+    public bool ShowGraphLabels { get; set; } = true;
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+}
+
+public static class SettingsStore
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    public static string FilePath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PeteKLink", "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new AppSettings();
+        }
+        catch (Exception)
+        {
+            // A broken settings file must not stop the app from starting.
+        }
+        return new AppSettings();
+    }
+
+    public static void Save(AppSettings settings)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, Options));
+        }
+        catch (Exception)
+        {
+            // Not fatal: the settings are kept in memory for this session.
+        }
+    }
+}

@@ -1,0 +1,525 @@
+using System.Collections.ObjectModel;
+using PeteKLink.Git;
+using PeteKLink.Models;
+using PeteKLink.Services;
+
+namespace PeteKLink.ViewModels;
+
+public enum InspectorKind { None, Node, Commit }
+
+public sealed class MainViewModel : ObservableObject
+{
+    const int HistoryLimit = 1000;
+
+    readonly AppSettings _settings;
+    readonly bool _persist;
+    int _treeGen, _historyGen, _inspectGen, _fileGen;
+    bool _hasHead;
+
+    public MainViewModel(AppSettings settings, bool persist)
+    {
+        _settings = settings;
+        _persist = persist;
+        foreach (var path in settings.Repositories) Repositories.Add(new RepoEntry(path));
+    }
+
+    public AppSettings Settings => _settings;
+    public ObservableCollection<RepoEntry> Repositories { get; } = new();
+    public ObservableCollection<VersionRef> Versions { get; } = new();
+    public ObservableCollection<VersionRef> ComparedVersions { get; } = new();
+    public ObservableCollection<CommitInfo> Commits { get; } = new();
+    public ObservableCollection<FileChange> CommitChanges { get; } = new();
+    public ObservableCollection<KeyValuePair<string, string>> NodeDetails { get; } = new();
+    public ObservableCollection<KeyValuePair<string, string>> CommitDetails { get; } = new();
+    public FileViewState FileView { get; } = new();
+
+    public GitRepository? Repo { get; private set; }
+
+    RepoEntry? _currentRepo;
+    public RepoEntry? CurrentRepo
+    {
+        get => _currentRepo;
+        private set
+        {
+            if (Set(ref _currentRepo, value)) OnPropertyChanged(nameof(HasRepo));
+        }
+    }
+
+    public bool HasRepo => _currentRepo is not null;
+
+    VersionRef _currentVersion = VersionRef.None;
+    public VersionRef CurrentVersion { get => _currentVersion; private set => Set(ref _currentVersion, value); }
+
+    VersionRef _comparedVersion = VersionRef.None;
+    public VersionRef ComparedVersion
+    {
+        get => _comparedVersion;
+        private set
+        {
+            if (Set(ref _comparedVersion, value)) OnPropertyChanged(nameof(ComparedText));
+        }
+    }
+
+    public string ComparedText => ComparedVersion.IsNone ? "— — —" : ComparedVersion.Name;
+
+    RepoNode? _root;
+    public RepoNode? Root
+    {
+        get => _root;
+        private set
+        {
+            if (Set(ref _root, value)) OnPropertyChanged(nameof(TreeItems));
+        }
+    }
+
+    public IReadOnlyList<RepoNode> TreeItems => _root is null ? Array.Empty<RepoNode>() : new[] { _root };
+
+    RepoNode? _selectedNode;
+    public RepoNode? SelectedNode { get => _selectedNode; private set => Set(ref _selectedNode, value); }
+
+    CommitInfo? _selectedCommit;
+    public CommitInfo? SelectedCommit { get => _selectedCommit; private set => Set(ref _selectedCommit, value); }
+
+    InspectorKind _inspector;
+    public InspectorKind Inspector { get => _inspector; private set => Set(ref _inspector, value); }
+
+    string? _lastCommitText;
+    public string? LastCommitText { get => _lastCommitText; private set => Set(ref _lastCommitText, value); }
+
+    string? _error;
+    public string? Error { get => _error; set => Set(ref _error, value); }
+
+    bool _isBusy;
+    public bool IsBusy { get => _isBusy; private set => Set(ref _isBusy, value); }
+
+    string _refreshText = "Never loaded";
+    public string RefreshText { get => _refreshText; private set => Set(ref _refreshText, value); }
+
+    string _changeSummary = "";
+    public string ChangeSummary { get => _changeSummary; private set => Set(ref _changeSummary, value); }
+
+    int _changedFileCount;
+    public int ChangedFileCount { get => _changedFileCount; private set => Set(ref _changedFileCount, value); }
+
+    string _historySummary = "";
+    public string HistorySummary { get => _historySummary; private set => Set(ref _historySummary, value); }
+
+    string _filterText = "";
+    bool _changesOnly;
+
+    // ------------------------------------------------------------------ repositories
+
+    public async Task InitializeAsync(string? startupPath)
+    {
+        var path = startupPath ?? _settings.LastRepository ?? Repositories.FirstOrDefault()?.Path;
+        if (path is not null && Directory.Exists(path)) await OpenRepoAsync(path);
+    }
+
+    public async Task<bool> OpenRepoAsync(string path)
+    {
+        try
+        {
+            Error = null;
+            var root = await GitRepository.FindRootAsync(path);
+            if (root is null)
+            {
+                Error = $"\"{path}\" is not inside a git repository.";
+                return false;
+            }
+
+            var entry = Repositories.FirstOrDefault(r => string.Equals(r.Path, root, StringComparison.OrdinalIgnoreCase));
+            if (entry is null)
+            {
+                entry = new RepoEntry(root);
+                Repositories.Add(entry);
+            }
+            CurrentRepo = entry;
+            Repo = new GitRepository(root);
+            _settings.LastRepository = root;
+            SaveSettings();
+
+            ClearSelection();
+            Root = null;
+            Commits.Clear();
+            await LoadVersionsAsync(reset: true);
+            await ReloadAsync(refreshVersions: false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+            return false;
+        }
+    }
+
+    public async Task RemoveRepoAsync(RepoEntry entry)
+    {
+        Repositories.Remove(entry);
+        if (string.Equals(_settings.LastRepository, entry.Path, StringComparison.OrdinalIgnoreCase))
+            _settings.LastRepository = null;
+        SaveSettings();
+        if (entry != CurrentRepo) return;
+
+        CurrentRepo = null;
+        Repo = null;
+        ClearSelection();
+        Root = null;
+        Commits.Clear();
+        Versions.Clear();
+        ComparedVersions.Clear();
+        CurrentVersion = VersionRef.None;
+        ComparedVersion = VersionRef.None;
+        ChangeSummary = "";
+        HistorySummary = "";
+        if (Repositories.Count > 0) await OpenRepoAsync(Repositories[0].Path);
+    }
+
+    void SaveSettings()
+    {
+        _settings.Repositories = Repositories.Select(r => r.Path).ToList();
+        if (_persist) SettingsStore.Save(_settings);
+    }
+
+    public void SaveWindowSettings() => SaveSettings();
+
+    // ------------------------------------------------------------------ versions
+
+    async Task LoadVersionsAsync(bool reset)
+    {
+        var repo = Repo!;
+        var branchTask = repo.GetCurrentBranchAsync();
+        var headTask = repo.GetHeadAsync();
+        var refsTask = repo.GetRefsAsync();
+        await Task.WhenAll(branchTask, headTask, refsTask);
+        var branch = branchTask.Result;
+        var head = headTask.Result;
+        _hasHead = head is not null;
+
+        var list = new List<VersionRef>
+        {
+            new(VersionKind.WorkingTree, null, "Working tree",
+                branch is not null ? $"{branch} + uncommitted changes" : "Files on disk, uncommitted changes included"),
+        };
+        if (head is not null)
+            list.Add(new VersionRef(VersionKind.Head, "HEAD", "HEAD",
+                branch is not null ? $"Last commit on {branch} ({head[..7]})" : $"Detached at {head[..7]}"));
+        list.AddRange(refsTask.Result);
+        list.AddRange(Versions.Where(v => v.Kind == VersionKind.Commit && !list.Contains(v)));
+
+        Versions.Clear();
+        foreach (var v in list) Versions.Add(v);
+        ComparedVersions.Clear();
+        ComparedVersions.Add(VersionRef.None);
+        foreach (var v in list) ComparedVersions.Add(v);
+
+        if (reset || !Versions.Contains(CurrentVersion))
+        {
+            CurrentVersion = Versions[0];
+            ComparedVersion = head is not null ? Versions[1] : VersionRef.None;
+        }
+        else if (!ComparedVersions.Contains(ComparedVersion))
+        {
+            ComparedVersion = VersionRef.None;
+        }
+    }
+
+    public VersionRef VersionForCommit(CommitInfo commit) => EnsureCommitVersion(commit.Hash, commit.ShortHash, commit.Subject);
+
+    VersionRef EnsureCommitVersion(string hash, string shortHash, string detail)
+    {
+        var existing = Versions.FirstOrDefault(v => v.Kind == VersionKind.Commit && v.Ref == hash);
+        if (existing is not null) return existing;
+        var v = new VersionRef(VersionKind.Commit, hash, shortHash, detail);
+        Versions.Add(v);
+        ComparedVersions.Add(v);
+        return v;
+    }
+
+    public async Task SetVersionsAsync(VersionRef current, VersionRef compared)
+    {
+        bool currentChanged = !current.Equals(CurrentVersion);
+        if (!currentChanged && compared.Equals(ComparedVersion)) return;
+        CurrentVersion = current;
+        ComparedVersion = compared;
+        if (currentChanged) await Task.WhenAll(LoadTreeAsync(), LoadHistoryAsync());
+        else await LoadTreeAsync();
+    }
+
+    public async Task CompareWithParentAsync(CommitInfo commit)
+    {
+        var current = VersionForCommit(commit);
+        var compared = commit.Parents.Length > 0
+            ? EnsureCommitVersion(commit.Parents[0], commit.Parents[0][..7], "Parent of " + commit.ShortHash)
+            : VersionRef.None;
+        await SetVersionsAsync(current, compared);
+    }
+
+    // ------------------------------------------------------------------ loading
+
+    public async Task ReloadAsync(bool refreshVersions = true)
+    {
+        if (Repo is null) return;
+        try
+        {
+            Error = null;
+            if (refreshVersions) await LoadVersionsAsync(reset: false);
+            await Task.WhenAll(LoadTreeAsync(), LoadHistoryAsync());
+            RefreshText = "Updated " + DateTime.Now.ToString("t");
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    async Task LoadTreeAsync()
+    {
+        var repo = Repo;
+        if (repo is null) return;
+        int gen = ++_treeGen;
+        var current = CurrentVersion;
+        var compared = ComparedVersion;
+        IsBusy = true;
+        try
+        {
+            var filesTask = repo.ListFilesAsync(current);
+            var changesTask = repo.GetChangesAsync(compared, current);
+            await Task.WhenAll(filesTask, changesTask);
+            if (gen != _treeGen) return;
+
+            var root = TreeBuilder.Build(repo.Name, repo.Root, filesTask.Result, changesTask.Result);
+            var old = Root;
+            if (old is not null && old.RepoKey == root.RepoKey)
+            {
+                TreeBuilder.CopyState(old, root);
+            }
+            else
+            {
+                root.GraphExpanded = true;
+                root.IsTreeExpanded = true;
+            }
+
+            var selectedPath = SelectedNode?.Path;
+            Root = root;
+            ChangedFileCount = changesTask.Result.Count;
+            ChangeSummary = compared.IsNone
+                ? $"{root.FileCount:N0} files · not comparing"
+                : ChangedFileCount == 0
+                    ? $"No changes since {compared.Name}"
+                    : $"{ChangedFileCount:N0} changed file{(ChangedFileCount == 1 ? "" : "s")} since {compared.Name}";
+            ApplyFilter();
+
+            if (selectedPath is not null)
+            {
+                var again = root.Find(selectedPath);
+                if (again is not null) await SelectNodeAsync(again);
+                else ClearSelection();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (gen == _treeGen) Error = ex.Message;
+        }
+        finally
+        {
+            if (gen == _treeGen) IsBusy = false;
+        }
+    }
+
+    async Task LoadHistoryAsync()
+    {
+        var repo = Repo;
+        if (repo is null) return;
+        int gen = ++_historyGen;
+        var revision = CurrentVersion.IsWorkingTree || CurrentVersion.IsNone
+            ? (_hasHead ? "HEAD" : null)
+            : CurrentVersion.Ref;
+
+        var commits = revision is null ? new List<CommitInfo>() : await repo.GetLogAsync(revision, HistoryLimit);
+        if (gen != _historyGen) return;
+
+        Commits.Clear();
+        foreach (var c in commits) Commits.Add(c);
+        HistorySummary = revision is null
+            ? "No commits yet"
+            : commits.Count >= HistoryLimit
+                ? $"Latest {HistoryLimit:N0} commits of {CurrentVersion.Name}"
+                : $"{commits.Count:N0} commit{(commits.Count == 1 ? "" : "s")} in {CurrentVersion.Name}";
+    }
+
+    // ------------------------------------------------------------------ filter
+
+    public void SetFilter(string text, bool changesOnly)
+    {
+        _filterText = text.Trim();
+        _changesOnly = changesOnly;
+        ApplyFilter();
+    }
+
+    void ApplyFilter()
+    {
+        if (Root is null) return;
+        bool filtering = _filterText.Length > 0 || _changesOnly;
+        Visit(Root);
+
+        bool Visit(RepoNode node)
+        {
+            bool childVisible = false;
+            foreach (var c in node.Children)
+                childVisible |= Visit(c);
+
+            bool selfMatch = (_filterText.Length == 0 || node.Name.Contains(_filterText, StringComparison.OrdinalIgnoreCase))
+                             && (!_changesOnly || node.Change != ChangeKind.None)
+                             && !node.IsFolder;
+            bool visible = !filtering || node.IsRoot || selfMatch || childVisible
+                           || (node.IsFolder && _filterText.Length > 0 && !_changesOnly
+                               && node.Name.Contains(_filterText, StringComparison.OrdinalIgnoreCase));
+            node.IsTreeVisible = visible;
+            if (filtering && childVisible) node.IsTreeExpanded = true;
+            return visible && !node.IsRoot;
+        }
+    }
+
+    // ------------------------------------------------------------------ selection / inspector
+
+    public void ClearSelection()
+    {
+        if (SelectedNode is not null) SelectedNode.IsTreeSelected = false;
+        SelectedNode = null;
+        SelectedCommit = null;
+        Inspector = InspectorKind.None;
+        NodeDetails.Clear();
+        CommitDetails.Clear();
+        CommitChanges.Clear();
+        LastCommitText = null;
+        FileView.Clear();
+    }
+
+    public async Task SelectNodeAsync(RepoNode? node)
+    {
+        if (node is null)
+        {
+            if (Inspector == InspectorKind.Node) ClearSelection();
+            return;
+        }
+        int gen = ++_inspectGen;
+        SelectedNode = node;
+        Inspector = InspectorKind.Node;
+
+        NodeDetails.Clear();
+        NodeDetails.Add(new("Type", node.KindText));
+        NodeDetails.Add(new("Path", node.DisplayPath));
+        if (node.IsFolder)
+        {
+            NodeDetails.Add(new("Contains", $"{node.FileCount:N0} file{(node.FileCount == 1 ? "" : "s")}"));
+            NodeDetails.Add(new("Total size", Format.Size(node.Size)));
+            if (!ComparedVersion.IsNone)
+                NodeDetails.Add(new("Changed", $"{node.ChangedCount:N0} file{(node.ChangedCount == 1 ? "" : "s")}"));
+        }
+        else if (node.HasSize)
+        {
+            NodeDetails.Add(new("Size", Format.Size(node.Size)));
+        }
+        if (!string.IsNullOrEmpty(node.OldPath)) NodeDetails.Add(new("Renamed from", node.OldPath));
+        NodeDetails.Add(new("Version", CurrentVersion.Name));
+
+        LastCommitText = "Loading…";
+        var fileTask = LoadFileViewAsync(node);
+        var repo = Repo;
+        LastCommitInfo? last = null;
+        if (repo is not null)
+        {
+            var revision = node.Change == ChangeKind.Deleted && !ComparedVersion.IsWorkingTree ? ComparedVersion.Ref
+                : CurrentVersion.IsWorkingTree ? (_hasHead ? "HEAD" : null)
+                : CurrentVersion.Ref;
+            if (revision is not null) last = await repo.GetLastCommitAsync(revision, node.Path);
+        }
+        if (gen == _inspectGen)
+            LastCommitText = last is null
+                ? "Not committed yet"
+                : $"{last.Subject}\n{last.ShortHash} · {last.Author} · {Format.RelativeTime(last.Date)}";
+        await fileTask;
+    }
+
+    async Task LoadFileViewAsync(RepoNode node)
+    {
+        var repo = Repo;
+        if (repo is null) return;
+        int gen = ++_fileGen;
+
+        if (node.IsFolder || node.IsSubmodule)
+        {
+            var what = node.IsSubmodule ? "This is a submodule." : $"Folder with {node.FileCount:N0} files.";
+            FileView.Show(node.IsRoot ? repo.Name : node.Path, CurrentVersion.Name, node.Change,
+                Array.Empty<DiffLine>(), null, what + " Select a file to see its contents or changes.");
+            return;
+        }
+
+        FileView.IsLoading = true;
+        var current = CurrentVersion;
+        var compared = ComparedVersion;
+        bool showDiff = !compared.IsNone && node.Change != ChangeKind.None;
+        FileDiff diff;
+        string subtitle;
+        if (showDiff)
+        {
+            diff = await repo.GetFileDiffAsync(compared, current, node.Path, node.OldPath, node.Change);
+            subtitle = $"Changes from {compared.Name} to {current.Name}";
+        }
+        else
+        {
+            var source = node.Change == ChangeKind.Deleted ? compared : current;
+            diff = GitRepository.Synthesize(await repo.GetFileBytesAsync(source, node.Path), DiffLineKind.Plain);
+            subtitle = compared.IsNone ? $"Contents at {current.Name}" : $"Contents at {current.Name} · unchanged since {compared.Name}";
+        }
+        if (gen != _fileGen) return;
+        ShowDiff(node.Path, subtitle, node.Change, diff, showDiff);
+    }
+
+    void ShowDiff(string title, string subtitle, ChangeKind change, FileDiff diff, bool isDiff)
+    {
+        string? message = diff.IsBinary ? "Binary file: no text to show." : diff.Note;
+        if (!diff.IsBinary && diff.Lines.Count == 0 && message is null) message = "The file is empty.";
+        string? stats = isDiff && !diff.IsBinary ? $"+{diff.Added}  −{diff.Deleted}" : null;
+        FileView.Show(title, subtitle, change, diff.Lines, stats, message);
+    }
+
+    public async Task SelectCommitAsync(CommitInfo? commit)
+    {
+        SelectedCommit = commit;
+        if (commit is null)
+        {
+            if (Inspector == InspectorKind.Commit) Inspector = SelectedNode is null ? InspectorKind.None : InspectorKind.Node;
+            return;
+        }
+        int gen = ++_inspectGen;
+        Inspector = InspectorKind.Commit;
+        CommitDetails.Clear();
+        CommitDetails.Add(new("Commit", commit.Hash));
+        CommitDetails.Add(new("Author", $"{commit.Author} <{commit.Email}>"));
+        CommitDetails.Add(new("Date", $"{commit.DateText} ({commit.RelativeDate})"));
+        CommitDetails.Add(new("Parents", commit.ParentsText));
+        CommitChanges.Clear();
+
+        var repo = Repo;
+        if (repo is null) return;
+        var changes = await repo.GetCommitChangesAsync(commit.Hash);
+        if (gen != _inspectGen) return;
+        foreach (var c in changes) CommitChanges.Add(c);
+    }
+
+    public async Task ShowCommitFileAsync(CommitInfo commit, FileChange change)
+    {
+        var repo = Repo;
+        if (repo is null) return;
+        int gen = ++_fileGen;
+        FileView.IsLoading = true;
+        var newVersion = new VersionRef(VersionKind.Commit, commit.Hash, commit.ShortHash);
+        VersionRef? oldVersion = commit.Parents.Length > 0
+            ? new VersionRef(VersionKind.Commit, commit.Parents[0], commit.Parents[0][..7])
+            : null;
+        var diff = await repo.GetFileDiffAsync(oldVersion, newVersion, change.Path, change.OldPath, change.Kind);
+        if (gen != _fileGen) return;
+        ShowDiff(change.Path, $"Changes in commit {commit.ShortHash}: {commit.Subject}", change.Kind, diff, true);
+    }
+}

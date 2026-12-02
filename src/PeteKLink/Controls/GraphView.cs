@@ -1,0 +1,666 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using PeteKLink.Models;
+
+namespace PeteKLink.Controls;
+
+/// <summary>
+/// Force-directed graph of the repository's folders and files.
+/// Files and open folders are circles, collapsed folders are hexagons.
+/// Click selects, double-click opens/closes a folder (or opens a file), drag moves a node,
+/// dragging the background pans and the mouse wheel zooms.
+/// </summary>
+public sealed class GraphView : FrameworkElement
+{
+    public static readonly DependencyProperty RootProperty = DependencyProperty.Register(
+        nameof(Root), typeof(RepoNode), typeof(GraphView),
+        new PropertyMetadata(null, (d, e) => ((GraphView)d).OnRootChanged((RepoNode?)e.OldValue, (RepoNode?)e.NewValue)));
+
+    public static readonly DependencyProperty ShowLabelsProperty = DependencyProperty.Register(
+        nameof(ShowLabels), typeof(bool), typeof(GraphView),
+        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public RepoNode? Root
+    {
+        get => (RepoNode?)GetValue(RootProperty);
+        set => SetValue(RootProperty, value);
+    }
+
+    public bool ShowLabels
+    {
+        get => (bool)GetValue(ShowLabelsProperty);
+        set => SetValue(ShowLabelsProperty, value);
+    }
+
+    /// <summary>Raised when the user clicks a node.</summary>
+    public event EventHandler<RepoNode>? NodeClicked;
+
+    /// <summary>Raised when the user double-clicks a file.</summary>
+    public event EventHandler<RepoNode>? NodeActivated;
+
+    // ---- simulation constants (d3-force style) ----
+    const double ChargeStrength = -260;
+    const double ChargeMaxDistance2 = 420 * 420;
+    const double CenterStrength = 0.012;
+    const double VelocityKeep = 0.6;
+    const double AlphaDecay = 0.03;
+    const double AlphaMin = 0.002;
+
+    static readonly Typeface LabelFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    static readonly Typeface LabelFaceBold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    static readonly Pen LinkPen = MakePen(Palette.Line, 1.5);
+    static readonly Pen LinkPenHighlight = MakePen(Palette.Accent, 2);
+    static readonly Pen SelectPen = MakePen(Palette.Accent, 3);
+    static readonly Pen HoverPen = MakePen(Palette.AccentSoft, 3);
+    static readonly Dictionary<Brush, Pen> NodePens = new();
+    static readonly Dictionary<Brush, Pen> DashedPens = new();
+
+    readonly List<RepoNode> _nodes = new();
+    readonly List<(RepoNode Parent, RepoNode Child)> _links = new();
+    readonly Random _rng = new(17);
+
+    RepoNode? _selected, _hover;
+    double _zoom = 1;
+    Point _pan;
+    bool _centerPending = true;
+    double? _zoomTarget;
+    Point? _panTarget;
+    double _alpha, _alphaTarget;
+    bool _ticking;
+    TimeSpan _lastRenderTime;
+
+    RepoNode? _pressNode;
+    Point _pressPos, _lastPos;
+    bool _moved, _dragging, _panning;
+
+    public GraphView()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        FocusVisualStyle = null;
+        Unloaded += (_, _) => StopTicking();
+        Loaded += (_, _) => { if (_alpha > AlphaMin || _panTarget is not null) StartTicking(); };
+    }
+
+    public RepoNode? SelectedNode
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value) return;
+            _selected = value;
+            InvalidateVisual();
+        }
+    }
+
+    public int VisibleNodeCount => _nodes.Count;
+
+    // ------------------------------------------------------------------ structure
+
+    void OnRootChanged(RepoNode? oldRoot, RepoNode? newRoot)
+    {
+        if (oldRoot?.RepoKey != newRoot?.RepoKey)
+        {
+            _centerPending = true;
+            _zoom = 1;
+            _zoomTarget = null;
+            _panTarget = null;
+        }
+        _selected = null;
+        _hover = null;
+        _pressNode = null;
+        Rebuild();
+    }
+
+    void Rebuild()
+    {
+        _nodes.Clear();
+        _links.Clear();
+        var root = Root;
+        if (root is null)
+        {
+            InvalidateVisual();
+            return;
+        }
+        if (!root.Placed)
+        {
+            root.X = 0;
+            root.Y = 0;
+            root.VX = root.VY = 0;
+            root.Placed = true;
+        }
+        Collect(root);
+        foreach (var n in _nodes) n.Degree = 0;
+        foreach (var (p, c) in _links) { p.Degree++; c.Degree++; }
+        Reheat(0.8);
+    }
+
+    void Collect(RepoNode node)
+    {
+        _nodes.Add(node);
+        if (!node.IsFolder || !node.GraphExpanded || node.Children.Count == 0) return;
+
+        var kids = node.Children;
+        int n = kids.Count;
+        double baseAngle = node.Parent is null
+            ? -Math.PI / 2
+            : Math.Atan2(node.Y - node.Parent.Y, node.X - node.Parent.X);
+        double spread = Math.Min(Math.PI * 1.3, 0.55 * n);
+
+        for (int i = 0; i < n; i++)
+        {
+            var c = kids[i];
+            if (!c.Placed)
+            {
+                double angle = node.Parent is null
+                    ? baseAngle + 2 * Math.PI * i / n
+                    : baseAngle + (n == 1 ? 0 : (i / (double)(n - 1) - 0.5) * spread);
+                double dist = LinkDistance(node, c);
+                c.X = node.X + Math.Cos(angle) * dist + (_rng.NextDouble() - 0.5) * 4;
+                c.Y = node.Y + Math.Sin(angle) * dist + (_rng.NextDouble() - 0.5) * 4;
+                c.VX = c.VY = 0;
+                c.Placed = true;
+            }
+            _links.Add((node, c));
+            Collect(c);
+        }
+    }
+
+    static void Unplace(RepoNode node)
+    {
+        foreach (var c in node.SelfAndDescendants())
+            if (c != node) c.Placed = false;
+    }
+
+    public void Toggle(RepoNode node)
+    {
+        if (!node.IsFolder) return;
+        node.GraphExpanded = !node.GraphExpanded;
+        if (!node.GraphExpanded) Unplace(node);
+        Rebuild();
+    }
+
+    /// <summary>Opens every collapsed ancestor so that the node is visible, then selects it.</summary>
+    public void Reveal(RepoNode node, bool center)
+    {
+        bool changed = false;
+        foreach (var a in node.Ancestors())
+            if (!a.GraphExpanded) { a.GraphExpanded = true; changed = true; }
+        if (changed) Rebuild();
+        SelectedNode = node;
+        if (center) CenterOn(node, onlyIfOutside: true);
+    }
+
+    public void ExpandChanged()
+    {
+        if (Root is null) return;
+        foreach (var n in Root.SelfAndDescendants())
+            if (n.IsFolder && (n.IsRoot || n.ChangedCount > 0)) n.GraphExpanded = true;
+        Rebuild();
+    }
+
+    public void ExpandAll()
+    {
+        if (Root is null) return;
+        foreach (var n in Root.SelfAndDescendants())
+            if (n.IsFolder) n.GraphExpanded = true;
+        Rebuild();
+    }
+
+    public void CollapseAll()
+    {
+        if (Root is null) return;
+        foreach (var n in Root.SelfAndDescendants())
+            if (n.IsFolder && !n.IsRoot) { n.GraphExpanded = false; n.Placed = false; }
+        Root.GraphExpanded = true;
+        Rebuild();
+        FitToView();
+    }
+
+    // ------------------------------------------------------------------ camera
+
+    public void FitToView()
+    {
+        if (_nodes.Count == 0 || ActualWidth <= 0 || ActualHeight <= 0) return;
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var n in _nodes)
+        {
+            double r = Radius(n);
+            minX = Math.Min(minX, n.X - r);
+            minY = Math.Min(minY, n.Y - r);
+            maxX = Math.Max(maxX, n.X + r + 70); // room for the label
+            maxY = Math.Max(maxY, n.Y + r + 16);
+        }
+        double w = Math.Max(1, maxX - minX), h = Math.Max(1, maxY - minY);
+        double zoom = Math.Clamp(Math.Min((ActualWidth - 60) / w, (ActualHeight - 60) / h), 0.15, 1.6);
+        var center = new Point((minX + maxX) / 2, (minY + maxY) / 2);
+        _zoomTarget = zoom;
+        _panTarget = new Point(ActualWidth / 2 - center.X * zoom, ActualHeight / 2 - center.Y * zoom);
+        StartTicking();
+    }
+
+    public void CenterOn(RepoNode node, bool onlyIfOutside)
+    {
+        if (ActualWidth <= 0) return;
+        var s = ToScreen(new Point(node.X, node.Y));
+        const double margin = 60;
+        if (onlyIfOutside && s.X > margin && s.Y > margin && s.X < ActualWidth - margin && s.Y < ActualHeight - margin) return;
+        _zoomTarget = null;
+        _panTarget = new Point(ActualWidth / 2 - node.X * _zoom, ActualHeight / 2 - node.Y * _zoom);
+        StartTicking();
+    }
+
+    Point ToScreen(Point world) => new(world.X * _zoom + _pan.X, world.Y * _zoom + _pan.Y);
+    Point ToWorld(Point screen) => new((screen.X - _pan.X) / _zoom, (screen.Y - _pan.Y) / _zoom);
+
+    // ------------------------------------------------------------------ simulation
+
+    static double Radius(RepoNode n)
+    {
+        if (n.IsRoot) return 12;
+        if (!n.IsFolder) return 6.5;
+        if (n.GraphExpanded) return 9;
+        return 11 + Math.Min(9, Math.Log2(n.FileCount + 1) * 1.4);
+    }
+
+    static double LinkDistance(RepoNode parent, RepoNode child)
+    {
+        double d = 42 + Radius(child) * 1.6 + Math.Min(70, Math.Sqrt(parent.Children.Count) * 7);
+        if (child.IsFolder && child.GraphExpanded) d += 25;
+        return d;
+    }
+
+    void Reheat(double alpha)
+    {
+        _alpha = Math.Max(_alpha, alpha);
+        StartTicking();
+    }
+
+    void StartTicking()
+    {
+        if (_ticking || !IsLoaded) { InvalidateVisual(); return; }
+        _ticking = true;
+        CompositionTarget.Rendering += OnRendering;
+    }
+
+    void StopTicking()
+    {
+        if (!_ticking) return;
+        _ticking = false;
+        CompositionTarget.Rendering -= OnRendering;
+    }
+
+    void OnRendering(object? sender, EventArgs e)
+    {
+        if (e is RenderingEventArgs re)
+        {
+            if (re.RenderingTime == _lastRenderTime) return;
+            _lastRenderTime = re.RenderingTime;
+        }
+
+        bool active = false;
+        if (_alpha > AlphaMin || _alphaTarget > 0)
+        {
+            Tick();
+            active = true;
+        }
+        if (_zoomTarget is double zt)
+        {
+            _zoom += (zt - _zoom) * 0.22;
+            if (Math.Abs(zt - _zoom) < 0.001) { _zoom = zt; _zoomTarget = null; }
+            active = true;
+        }
+        if (_panTarget is Point pt)
+        {
+            _pan = new Point(_pan.X + (pt.X - _pan.X) * 0.22, _pan.Y + (pt.Y - _pan.Y) * 0.22);
+            if (Math.Abs(pt.X - _pan.X) < 0.5 && Math.Abs(pt.Y - _pan.Y) < 0.5) { _pan = pt; _panTarget = null; }
+            active = true;
+        }
+        InvalidateVisual();
+        if (!active) StopTicking();
+    }
+
+    void Tick()
+    {
+        var nodes = _nodes;
+        int count = nodes.Count;
+        double alpha = _alpha;
+
+        // Repulsion between every pair of nodes.
+        for (int i = 0; i < count; i++)
+        {
+            var a = nodes[i];
+            for (int j = i + 1; j < count; j++)
+            {
+                var b = nodes[j];
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                double l = dx * dx + dy * dy;
+                if (l > ChargeMaxDistance2) continue;
+                if (l < 1)
+                {
+                    dx = (_rng.NextDouble() - 0.5) * 2;
+                    dy = (_rng.NextDouble() - 0.5) * 2;
+                    l = Math.Max(1, dx * dx + dy * dy);
+                }
+                double w = ChargeStrength * alpha / l;
+                a.VX += dx * w;
+                a.VY += dy * w;
+                b.VX -= dx * w;
+                b.VY -= dy * w;
+            }
+        }
+
+        // Springs along parent-child links.
+        foreach (var (p, c) in _links)
+        {
+            double dx = c.X + c.VX - p.X - p.VX;
+            double dy = c.Y + c.VY - p.Y - p.VY;
+            double l = Math.Sqrt(dx * dx + dy * dy);
+            if (l < 1e-6) l = 1e-6;
+            double strength = 1.0 / Math.Max(1, Math.Min(p.Degree, c.Degree));
+            double k = (l - LinkDistance(p, c)) / l * alpha * strength;
+            double bias = p.Degree / (double)(p.Degree + c.Degree);
+            c.VX -= dx * k * bias;
+            c.VY -= dy * k * bias;
+            p.VX += dx * k * (1 - bias);
+            p.VY += dy * k * (1 - bias);
+        }
+
+        // Weak pull towards the origin, then integrate.
+        var dragged = _dragging ? _pressNode : null;
+        foreach (var n in nodes)
+        {
+            if (n == dragged) { n.VX = n.VY = 0; continue; }
+            n.VX -= n.X * CenterStrength * alpha;
+            n.VY -= n.Y * CenterStrength * alpha;
+            n.VX *= VelocityKeep;
+            n.VY *= VelocityKeep;
+            n.X += n.VX;
+            n.Y += n.VY;
+        }
+
+        _alpha += (_alphaTarget - _alpha) * AlphaDecay;
+        if (_alpha < AlphaMin && _alphaTarget == 0) _alpha = 0;
+    }
+
+    // ------------------------------------------------------------------ rendering
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.DrawRectangle(Palette.Canvas, null, new Rect(RenderSize));
+        if (_centerPending && ActualWidth > 0)
+        {
+            _pan = new Point(ActualWidth / 2, ActualHeight / 2);
+            _centerPending = false;
+        }
+        if (Root is null || _nodes.Count == 0) return;
+
+        var highlight = new HashSet<RepoNode>();
+        if (_selected is not null)
+        {
+            highlight.Add(_selected);
+            foreach (var a in _selected.Ancestors()) highlight.Add(a);
+        }
+
+        dc.PushTransform(new MatrixTransform(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
+
+        foreach (var (p, c) in _links)
+        {
+            bool hl = highlight.Contains(p) && highlight.Contains(c);
+            if (!hl) dc.DrawLine(LinkPen, new Point(p.X, p.Y), new Point(c.X, c.Y));
+        }
+        foreach (var (p, c) in _links)
+        {
+            if (highlight.Contains(p) && highlight.Contains(c))
+                dc.DrawLine(LinkPenHighlight, new Point(p.X, p.Y), new Point(c.X, c.Y));
+        }
+
+        foreach (var n in _nodes) DrawNode(dc, n);
+
+        dc.Pop();
+
+        if (ShowLabels) DrawLabels(dc);
+    }
+
+    void DrawNode(DrawingContext dc, RepoNode n)
+    {
+        double r = Radius(n);
+        var center = new Point(n.X, n.Y);
+        bool hexagon = n.IsFolder && !n.GraphExpanded;
+        var changeBrush = Palette.ForChange(n.Change);
+        var stroke = changeBrush ?? Palette.NodeStroke;
+        var fill = Palette.FillForChange(n.Change) ?? (n.IsFolder ? Palette.FolderFill : Palette.FileFill);
+        var pen = n.Change == ChangeKind.Deleted && !n.IsFolder ? DashedPen(stroke) : NodePen(stroke);
+
+        if (n == _selected) DrawShape(dc, null, SelectPen, center, r + 5, hexagon);
+        else if (n == _hover) DrawShape(dc, null, HoverPen, center, r + 4, hexagon);
+
+        DrawShape(dc, fill, pen, center, r, hexagon);
+        if (n.IsRoot) dc.DrawEllipse(stroke, null, center, r * 0.38, r * 0.38);
+    }
+
+    static void DrawShape(DrawingContext dc, Brush? fill, Pen pen, Point c, double r, bool hexagon)
+    {
+        if (!hexagon)
+        {
+            dc.DrawEllipse(fill, pen, c, r, r);
+            return;
+        }
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                double a = Math.PI / 180 * (60 * i - 90);
+                var p = new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
+                if (i == 0) ctx.BeginFigure(p, true, true);
+                else ctx.LineTo(p, true, true);
+            }
+        }
+        g.Freeze();
+        dc.DrawGeometry(fill, pen, g);
+    }
+
+    void DrawLabels(DrawingContext dc)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        bool showAll = _zoom >= 0.45;
+        foreach (var n in _nodes)
+        {
+            bool important = n.IsFolder || n == _selected || n == _hover;
+            if (!showAll && !important) continue;
+            if (_zoom < 0.22 && n != _selected && n != _hover && !n.IsRoot) continue;
+
+            var text = GetLabel(n, dpi);
+            double r = Radius(n) * _zoom;
+            var s = ToScreen(new Point(n.X, n.Y));
+            var origin = new Point(s.X + r * 0.75 + 4, s.Y + r * 0.45);
+            if (origin.X > ActualWidth || origin.Y > ActualHeight || origin.X + text.Width < 0 || origin.Y + text.Height < 0) continue;
+            dc.DrawRoundedRectangle(Palette.LabelHalo, null,
+                new Rect(origin.X - 2, origin.Y, text.Width + 4, text.Height), 3, 3);
+            dc.DrawText(text, origin);
+        }
+    }
+
+    static FormattedText GetLabel(RepoNode n, double dpi)
+    {
+        if (n.Label is not null && n.LabelDpi == dpi && n.Label.Text.Length > 0 && LabelMatches(n)) return n.Label;
+        string suffix = n.IsFolder && !n.GraphExpanded ? $"  {n.FileCount:N0}" : "";
+        var ft = new FormattedText(n.Name + suffix, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            n.IsFolder ? LabelFaceBold : LabelFace, 12, n.Change == ChangeKind.Deleted ? Palette.Deleted : Palette.Text, dpi);
+        if (suffix.Length > 0)
+        {
+            ft.SetForegroundBrush(Palette.TextMuted, n.Name.Length, suffix.Length);
+            ft.SetFontWeight(FontWeights.Normal, n.Name.Length, suffix.Length);
+        }
+        n.Label = ft;
+        n.LabelDpi = dpi;
+        return ft;
+    }
+
+    static bool LabelMatches(RepoNode n)
+    {
+        bool hasSuffix = n.Label!.Text.Length > n.Name.Length;
+        return hasSuffix == (n.IsFolder && !n.GraphExpanded);
+    }
+
+    static Pen MakePen(Brush brush, double thickness)
+    {
+        var p = new Pen(brush, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        p.Freeze();
+        return p;
+    }
+
+    static Pen NodePen(Brush brush)
+    {
+        if (!NodePens.TryGetValue(brush, out var pen)) NodePens[brush] = pen = MakePen(brush, 2);
+        return pen;
+    }
+
+    static Pen DashedPen(Brush brush)
+    {
+        if (!DashedPens.TryGetValue(brush, out var pen))
+        {
+            pen = new Pen(brush, 2) { DashStyle = new DashStyle(new[] { 2.0, 1.5 }, 0) };
+            pen.Freeze();
+            DashedPens[brush] = pen;
+        }
+        return pen;
+    }
+
+    // ------------------------------------------------------------------ input
+
+    RepoNode? HitTest(Point screen)
+    {
+        var w = ToWorld(screen);
+        double slack = 3 / _zoom;
+        for (int i = _nodes.Count - 1; i >= 0; i--)
+        {
+            var n = _nodes[i];
+            double r = Radius(n) + slack;
+            double dx = w.X - n.X, dy = w.Y - n.Y;
+            if (dx * dx + dy * dy <= r * r) return n;
+        }
+        return null;
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        Focus();
+        var p = e.GetPosition(this);
+        var hit = HitTest(p);
+        if (e.ClickCount == 2 && hit is not null)
+        {
+            if (hit.IsFolder) Toggle(hit);
+            else NodeActivated?.Invoke(this, hit);
+            e.Handled = true;
+            return;
+        }
+        _pressNode = hit;
+        _pressPos = _lastPos = p;
+        _moved = _dragging = false;
+        _panning = hit is null;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        if (IsMouseCaptured)
+        {
+            if (!_moved && (p - _pressPos).Length > 3)
+            {
+                _moved = true;
+                if (_pressNode is not null)
+                {
+                    _dragging = true;
+                    _alphaTarget = 0.25;
+                    Reheat(0.25);
+                }
+            }
+            if (_moved)
+            {
+                if (_dragging && _pressNode is not null)
+                {
+                    var w = ToWorld(p);
+                    _pressNode.X = w.X;
+                    _pressNode.Y = w.Y;
+                }
+                else if (_panning)
+                {
+                    _panTarget = null;
+                    _pan += p - _lastPos;
+                    InvalidateVisual();
+                }
+            }
+            _lastPos = p;
+            return;
+        }
+
+        var h = HitTest(p);
+        if (h != _hover)
+        {
+            _hover = h;
+            Cursor = h is null ? null : Cursors.Hand;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (!IsMouseCaptured) return;
+        var node = _pressNode;
+        bool click = !_moved;
+        ReleaseMouseCapture();
+        if (click && node is not null)
+        {
+            SelectedNode = node;
+            NodeClicked?.Invoke(this, node);
+        }
+        e.Handled = true;
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        _dragging = _panning = false;
+        _pressNode = null;
+        _alphaTarget = 0;
+        base.OnLostMouseCapture(e);
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        if (_hover is not null)
+        {
+            _hover = null;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        var world = ToWorld(p);
+        double factor = Math.Pow(1.15, e.Delta / 120.0);
+        _zoom = Math.Clamp(_zoom * factor, 0.1, 4);
+        _zoomTarget = null;
+        _panTarget = null;
+        _pan = new Point(p.X - world.X * _zoom, p.Y - world.Y * _zoom);
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.F) { FitToView(); e.Handled = true; }
+        else if (e.Key == Key.Enter && _selected is not null)
+        {
+            if (_selected.IsFolder) Toggle(_selected);
+            else NodeActivated?.Invoke(this, _selected);
+            e.Handled = true;
+        }
+    }
+}

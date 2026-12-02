@@ -1,0 +1,699 @@
+<Window x:Class="PeteKLink.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:PeteKLink.Controls"
+        xmlns:m="clr-namespace:PeteKLink.Models"
+        Title="PeteKLink" Width="1400" Height="860" MinWidth="960" MinHeight="540"
+        FontFamily="Segoe UI" FontSize="12"
+        Foreground="{StaticResource TextBrush}" Background="{StaticResource BgBrush}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <ContextMenu x:Key="RepoItemMenu" x:Shared="False">
+            <MenuItem Header="Show in Explorer" Click="RepoItemExplorer_Click"/>
+            <MenuItem Header="Remove from list" Click="RepoItemRemove_Click"/>
+        </ContextMenu>
+
+        <!-- One line of the File View (content or diff). -->
+        <DataTemplate x:Key="CodeLineTemplate" DataType="{x:Type m:DiffLine}">
+            <Grid x:Name="Row" Background="White">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="Gutter1" Width="50" Background="#FAFBFC" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
+                    <TextBlock Text="{Binding OldNo}" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="{StaticResource TextMutedBrush}"/>
+                </Border>
+                <Border x:Name="Gutter2" Grid.Column="1" Width="50" Background="#FAFBFC" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
+                    <TextBlock Text="{Binding NewNo}" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="{StaticResource TextMutedBrush}"/>
+                </Border>
+                <TextBlock x:Name="MarkerText" Grid.Column="2" Text="{Binding Marker}" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="LineText" Grid.Column="3" Text="{Binding Text}" Padding="0,1,12,1"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static m:DiffLineKind.Added}">
+                    <Setter TargetName="Row" Property="Background" Value="#E6FFED"/>
+                    <Setter TargetName="Gutter1" Property="Background" Value="#CDFFD8"/>
+                    <Setter TargetName="Gutter2" Property="Background" Value="#CDFFD8"/>
+                    <Setter TargetName="MarkerText" Property="Foreground" Value="#22863A"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static m:DiffLineKind.Deleted}">
+                    <Setter TargetName="Row" Property="Background" Value="#FFEEF0"/>
+                    <Setter TargetName="Gutter1" Property="Background" Value="#FFDCE0"/>
+                    <Setter TargetName="Gutter2" Property="Background" Value="#FFDCE0"/>
+                    <Setter TargetName="MarkerText" Property="Foreground" Value="#CB2431"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static m:DiffLineKind.Hunk}">
+                    <Setter TargetName="Row" Property="Background" Value="#F1F8FF"/>
+                    <Setter TargetName="Gutter1" Property="Background" Value="#DBEDFF"/>
+                    <Setter TargetName="Gutter2" Property="Background" Value="#DBEDFF"/>
+                    <Setter TargetName="LineText" Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static m:DiffLineKind.Meta}">
+                    <Setter TargetName="LineText" Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+                    <Setter TargetName="LineText" Property="FontStyle" Value="Italic"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static m:DiffLineKind.Plain}">
+                    <Setter TargetName="Gutter2" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="MarkerText" Property="Width" Value="10"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A changed file row (inspector commit file list). -->
+        <DataTemplate x:Key="FileChangeTemplate" DataType="{x:Type m:FileChange}">
+            <Grid Margin="0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource ChangeBadge}" Margin="0,0,8,0" Visibility="Visible"
+                        BorderBrush="{Binding Kind, Converter={StaticResource ChangeBrush}}">
+                    <TextBlock Text="{Binding Kind, Converter={StaticResource ChangeGlyph}}" FontSize="10" FontWeight="Bold"
+                               Foreground="{Binding Kind, Converter={StaticResource ChangeBrush}}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                </Border>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Folder}" Foreground="{StaticResource TextMutedBrush}" FontSize="11"
+                               TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding Folder, Converter={StaticResource NullToVis}}"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <!-- An entry of the version pickers. -->
+        <DataTemplate x:Key="VersionTemplate" DataType="{x:Type m:VersionRef}">
+            <Grid Margin="10,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="22"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Top" Margin="0,2,0,0"/>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"
+                               TextTrimming="CharacterEllipsis" Visibility="{Binding Detail, Converter={StaticResource NullToVis}}"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <GroupStyle x:Key="VersionGroupStyle">
+            <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                    <Border Background="{StaticResource BoxBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11" Margin="10,4"
+                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                    </Border>
+                </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+        </GroupStyle>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="30"/>
+            <RowDefinition Height="50"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ======================================================== title bar -->
+        <Grid Background="{StaticResource TitleBarBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="PkMenuButton" Style="{StaticResource TitleMenuButton}" Padding="8,0" Click="MenuButton_Click"
+                        ToolTip="PeteKLink">
+                    <Border Background="{StaticResource AccentBrush}" CornerRadius="3" Width="24" Height="18">
+                        <TextBlock Text="PK" FontWeight="Bold" FontSize="10" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="_Add repository…" InputGestureText="Ctrl+O" Click="AddRepo_Click"/>
+                            <MenuItem Header="_Remove current repository from list" Click="RemoveRepo_Click"/>
+                            <Separator/>
+                            <MenuItem Header="_About PeteKLink" Click="About_Click"/>
+                            <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="Exit_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Content="Tools" Style="{StaticResource TitleMenuButton}" Click="MenuButton_Click">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="_Refresh" InputGestureText="F5" Click="Refresh_Click"/>
+                            <MenuItem Header="Show in _Explorer" Click="ShowRepoInExplorer_Click"/>
+                            <MenuItem Header="Open _terminal here" Click="OpenTerminal_Click"/>
+                            <Separator/>
+                            <MenuItem Header="_Fit graph to view" InputGestureText="F" Click="Fit_Click"/>
+                            <MenuItem Header="E_xpand changed folders" Click="ExpandChanges_Click"/>
+                            <MenuItem Header="_Collapse all folders" Click="CollapseAll_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Content="Settings" Style="{StaticResource TitleMenuButton}" Click="MenuButton_Click">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem x:Name="ShowLabelsMenu" Header="Show _labels in graph" IsCheckable="True"
+                                      Click="ShowLabels_Click"/>
+                            <Separator/>
+                            <MenuItem Header="Open settings _file" Click="OpenSettingsFile_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="PeteKLink" Foreground="#959DA5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsHitTestVisible="False"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click" ToolTip="Minimize"/>
+                <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="Maximize_Click" ToolTip="Maximize"/>
+                <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="Close"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ======================================================== toolbar -->
+        <Grid Grid.Row="1" Background="{StaticResource ToolbarBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260"/>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="210"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <c:ToolbarDropdown x:Name="RepoDropdown" Caption="Current repository" IconGlyph="&#xE8F1;" PopupWidth="340"
+                               Text="{Binding CurrentRepo.Name, FallbackValue='No repository', TargetNullValue='No repository'}"
+                               Opened="RepoDropdown_Opened">
+                <c:ToolbarDropdown.PopupContent>
+                    <Grid MaxHeight="460">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource PopupHeader}" Text="Repositories"/>
+                        <ListBox x:Name="RepoList" Grid.Row="1" Style="{StaticResource PlainList}" ItemsSource="{Binding Repositories}">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource MenuRow}">
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="RepoItem_Click"/>
+                                    <Setter Property="ContextMenu" Value="{StaticResource RepoItemMenu}"/>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type m:RepoEntry}">
+                                    <Grid Margin="10,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" Margin="0,2,0,0"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Path}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Border Grid.Row="2" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="10">
+                            <Button Style="{StaticResource DefaultButton}" HorizontalAlignment="Stretch" Click="AddRepo_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" Margin="0,1,8,0"/>
+                                    <TextBlock Text="Add repository…"/>
+                                </StackPanel>
+                            </Button>
+                        </Border>
+                    </Grid>
+                </c:ToolbarDropdown.PopupContent>
+            </c:ToolbarDropdown>
+
+            <c:ToolbarDropdown x:Name="CurrentVersionDropdown" Grid.Column="1" Caption="Current version"
+                               IconGeometry="{StaticResource BranchIcon}"
+                               Text="{Binding CurrentVersion.Name}" IsEnabled="{Binding HasRepo}"
+                               Opened="VersionDropdown_Opened">
+                <c:ToolbarDropdown.PopupContent>
+                    <Grid MaxHeight="480">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource PopupHeader}" Text="Show the repository at"/>
+                        <TextBox x:Name="CurrentVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
+                                 Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
+                        <ListBox x:Name="CurrentVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
+                                 ItemTemplate="{StaticResource VersionTemplate}">
+                            <ListBox.GroupStyle>
+                                <StaticResource ResourceKey="VersionGroupStyle"/>
+                            </ListBox.GroupStyle>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource MenuRow}">
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="CurrentVersionItem_Click"/>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                        </ListBox>
+                    </Grid>
+                </c:ToolbarDropdown.PopupContent>
+            </c:ToolbarDropdown>
+
+            <c:ToolbarDropdown x:Name="ComparedVersionDropdown" Grid.Column="2" Caption="Compared version"
+                               IconGeometry="{StaticResource CompareIcon}"
+                               Text="{Binding ComparedText}" IsEnabled="{Binding HasRepo}"
+                               Opened="VersionDropdown_Opened">
+                <c:ToolbarDropdown.PopupContent>
+                    <Grid MaxHeight="480">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource PopupHeader}" Text="Compare the current version with"/>
+                        <TextBox x:Name="ComparedVersionFilter" Grid.Row="1" Style="{StaticResource InputBox}" Tag="Filter versions"
+                                 Margin="10,0,10,8" TextChanged="VersionFilter_TextChanged"/>
+                        <ListBox x:Name="ComparedVersionList" Grid.Row="2" Style="{StaticResource PlainList}"
+                                 ItemTemplate="{StaticResource VersionTemplate}">
+                            <ListBox.GroupStyle>
+                                <StaticResource ResourceKey="VersionGroupStyle"/>
+                            </ListBox.GroupStyle>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource MenuRow}">
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="ComparedVersionItem_Click"/>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                        </ListBox>
+                    </Grid>
+                </c:ToolbarDropdown.PopupContent>
+            </c:ToolbarDropdown>
+
+            <Button Grid.Column="3" Style="{StaticResource ToolbarButton}" Click="Refresh_Click" IsEnabled="{Binding HasRepo}"
+                    ToolTip="Reload the repository (F5)">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="15" Margin="0,0,10,0"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Refresh" Style="{StaticResource ToolbarValue}"/>
+                        <TextBlock Text="{Binding RefreshText}" Style="{StaticResource ToolbarCaption}"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <TextBlock Grid.Column="4" Text="Loading…" Foreground="{StaticResource ToolbarCaptionBrush}" VerticalAlignment="Center"
+                       Margin="16,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+        </Grid>
+
+        <!-- ======================================================== body -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="270" MinWidth="200"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="*" MinWidth="300"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="300" MinWidth="220"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- left: Directory / History -->
+            <TabControl x:Name="LeftTabs" Style="{StaticResource SideTabControl}">
+                <TabItem>
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Directory"/>
+                            <Border Background="#E1E4E8" CornerRadius="8" Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                                    Visibility="{Binding ChangedFileCount, Converter={StaticResource NullToVis}}">
+                                <TextBlock Text="{Binding ChangedFileCount}" FontSize="11" FontWeight="Normal"/>
+                            </Border>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Margin="8,8,8,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="FilterBox" Style="{StaticResource InputBox}" Tag="Filter" TextChanged="Filter_Changed"/>
+                            <ToggleButton x:Name="ChangesOnlyToggle" Grid.Column="1" Style="{StaticResource DefaultButton}" Margin="6,0,0,0"
+                                          Padding="7,4" ToolTip="Show changed files only" Click="Filter_Changed">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;"/>
+                            </ToggleButton>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,0,10,6">
+                            <TextBlock Text="{Binding ChangeSummary}" Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Border>
+                        <TreeView x:Name="DirTree" Grid.Row="2" BorderThickness="0" Padding="0,4"
+                                  ItemsSource="{Binding TreeItems}" ItemContainerStyle="{StaticResource DirTreeItem}"
+                                  SelectedItemChanged="DirTree_SelectedItemChanged"
+                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate DataType="{x:Type m:RepoNode}" ItemsSource="{Binding Children}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="20"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="{Binding IconGlyph}"
+                                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <Path x:Name="FolderIcon" Data="{StaticResource FolderIcon}" Fill="{StaticResource FolderIconBrush}"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="NameText" Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"/>
+                                        <Border Grid.Column="2" Style="{StaticResource ChangeBadge}" Margin="6,0,0,0">
+                                            <TextBlock Text="{Binding Change, Converter={StaticResource ChangeGlyph}}" FontSize="10"
+                                                       FontWeight="Bold" Foreground="{Binding Change, Converter={StaticResource ChangeBrush}}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                                        </Border>
+                                    </Grid>
+                                    <HierarchicalDataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsPlainFolder}" Value="True">
+                                            <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="FolderIcon" Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsRoot}" Value="True">
+                                            <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Change}" Value="{x:Static m:ChangeKind.Deleted}">
+                                            <Setter TargetName="NameText" Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+                                            <Setter TargetName="NameText" Property="TextDecorations" Value="Strikethrough"/>
+                                        </DataTrigger>
+                                    </HierarchicalDataTemplate.Triggers>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                    </Grid>
+                </TabItem>
+
+                <TabItem Header="History">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,8">
+                            <TextBlock Text="{Binding HistorySummary}" Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Border>
+                        <ListBox x:Name="HistoryList" Grid.Row="1" Style="{StaticResource PlainList}" ItemsSource="{Binding Commits}"
+                                 SelectionChanged="HistoryList_SelectionChanged">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Show this commit (set as current version)" Click="CommitSetCurrent_Click"/>
+                                    <MenuItem Header="Compare current version with this commit" Click="CommitSetCompared_Click"/>
+                                    <MenuItem Header="Show the changes of this commit" Click="CommitCompareParent_Click"/>
+                                    <Separator/>
+                                    <MenuItem Header="Copy SHA" Click="CommitCopySha_Click"/>
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type m:CommitInfo}">
+                                    <Grid Margin="10,7">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.ColumnSpan="2" Text="{Binding Subject}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Row="1" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0">
+                                            <Run Text="{Binding Author, Mode=OneWay}"/><Run Text=" committed "/><Run Text="{Binding RelativeDate, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ShortHash}" FontFamily="{StaticResource CodeFont}"
+                                                   FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="8,2,0,0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Grid.Row="1" Text="No commits yet." Foreground="{StaticResource TextMutedBrush}" Margin="12"
+                                   Visibility="{Binding Commits.Count, Converter={StaticResource NullToVisInverted}}"/>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+
+            <GridSplitter Grid.Column="1" Style="{StaticResource PaneSplitter}"/>
+
+            <!-- center: Graph View / File View -->
+            <Grid Grid.Column="2">
+                <TabControl x:Name="CenterTabs" Style="{StaticResource DocTabControl}">
+                    <TabItem Header="Graph View">
+                        <Grid>
+                            <c:GraphView x:Name="Graph" Root="{Binding Root}"/>
+
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                                <Button Style="{StaticResource DefaultButton}" Content="Fit" Click="Fit_Click" ToolTip="Fit the graph to the view (F)"/>
+                                <Button Style="{StaticResource DefaultButton}" Content="Expand changes" Margin="6,0,0,0" Click="ExpandChanges_Click"
+                                        ToolTip="Open every folder that contains changes"/>
+                                <Button Style="{StaticResource DefaultButton}" Content="Collapse all" Margin="6,0,0,0" Click="CollapseAll_Click"/>
+                            </StackPanel>
+
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,7"
+                                    Background="#F2FFFFFF" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6"
+                                    IsHitTestVisible="False">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="11" Height="11" Stroke="#444D56" StrokeThickness="1.6" Fill="White" VerticalAlignment="Center"/>
+                                        <TextBlock Text="File / open folder" Margin="6,0,14,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Path Data="{StaticResource HexagonIcon}" Stroke="#444D56" StrokeThickness="1.4" Fill="#F1F8FF"
+                                              VerticalAlignment="Center" Width="14" Height="14"/>
+                                        <TextBlock Text="Collapsed folder (double-click to open)" Margin="6,0,0,0"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <Ellipse Width="9" Height="9" Fill="#28A745" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Added" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Ellipse Width="9" Height="9" Fill="#E36209" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Modified" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Ellipse Width="9" Height="9" Fill="#D73A49" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Deleted" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Ellipse Width="9" Height="9" Fill="#6F42C1" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Renamed" Margin="5,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="File View">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border DataContext="{Binding FileView}" Style="{StaticResource ChangeBadge}" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding Change, Converter={StaticResource ChangeGlyph}}" FontSize="10"
+                                                           FontWeight="Bold" Foreground="{Binding Change, Converter={StaticResource ChangeBrush}}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding FileView.Title}" FontWeight="SemiBold" FontSize="13"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding FileView.Subtitle}" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding FileView.Stats}" FontFamily="{StaticResource CodeFont}"
+                                               VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </Grid>
+                            </Border>
+                            <Border Grid.Row="1" Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningLineBrush}"
+                                    BorderThickness="0,0,0,1" Padding="12,8"
+                                    Visibility="{Binding FileView.Message, Converter={StaticResource NullToVis}}">
+                                <TextBlock Text="{Binding FileView.Message}" TextWrapping="Wrap"/>
+                            </Border>
+                            <ListBox x:Name="CodeList" Grid.Row="2" ItemsSource="{Binding FileView.Lines}"
+                                     ItemTemplate="{StaticResource CodeLineTemplate}" ItemContainerStyle="{StaticResource CodeRow}"
+                                     BorderThickness="0" FontFamily="{StaticResource CodeFont}" FontSize="12"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+
+                <!-- Error banner -->
+                <Border VerticalAlignment="Top" Margin="0,31,0,0" Background="#FFEEF0" BorderBrush="#F5C6CB" BorderThickness="0,0,0,1"
+                        Padding="12,8" Visibility="{Binding Error, Converter={StaticResource NullToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="#86181D"/>
+                        <Button Grid.Column="1" Style="{StaticResource LinkButton}" Content="Dismiss" Margin="12,0,0,0" Click="DismissError_Click"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <GridSplitter Grid.Column="3" Style="{StaticResource PaneSplitter}"/>
+
+            <!-- right: Inspector -->
+            <Grid Grid.Column="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Height="33">
+                    <TextBlock Text="Inspector" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0"/>
+                </Border>
+
+                <TextBlock Grid.Row="1" Text="Select a file, a folder or a commit to see its details here."
+                           Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="14"
+                           Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=None}"/>
+
+                <!-- Node inspector -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Node}">
+                    <StackPanel Margin="14,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="22" Margin="0,4,10,0" VerticalAlignment="Top">
+                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="20" Text="{Binding SelectedNode.IconGlyph}"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Visibility="{Binding SelectedNode.IsPlainFolder, Converter={StaticResource BoolToVisInverted}}"/>
+                                <Path Data="{StaticResource FolderIcon}" Fill="{StaticResource FolderIconBrush}" Stretch="Uniform" Width="20"
+                                      Visibility="{Binding SelectedNode.IsPlainFolder, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{Binding SelectedNode.Name}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <Border DataContext="{Binding SelectedNode}" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="7,1"
+                                        CornerRadius="9" BorderThickness="1" BorderBrush="{Binding Change, Converter={StaticResource ChangeBrush}}"
+                                        Visibility="{Binding Change, Converter={StaticResource ChangeVis}}">
+                                    <TextBlock Text="{Binding ChangeText}" FontSize="11"
+                                               Foreground="{Binding Change, Converter={StaticResource ChangeBrush}}"/>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="DETAILS"/>
+                        <ItemsControl ItemsSource="{Binding NodeDetails}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="90"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Key}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="LAST COMMIT"/>
+                        <TextBlock Text="{Binding LastCommitText}" TextWrapping="Wrap" LineHeight="18"/>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="ACTIONS"/>
+                        <WrapPanel>
+                            <Button Style="{StaticResource DefaultButton}" Content="{Binding SelectedNode.GraphToggleText}" Margin="0,0,6,6"
+                                    Click="InspectorToggleGraph_Click"
+                                    Visibility="{Binding SelectedNode.IsFolder, Converter={StaticResource BoolToVis}}"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="View file" Margin="0,0,6,6" Click="InspectorViewFile_Click"
+                                    Visibility="{Binding SelectedNode.IsFolder, Converter={StaticResource BoolToVisInverted}}"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Open" Margin="0,0,6,6" Click="InspectorOpen_Click"
+                                    ToolTip="Open with the default app (working tree only)"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Show in Explorer" Margin="0,0,6,6"
+                                    Click="InspectorExplorer_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Commit inspector -->
+                <Grid Grid.Row="1" Visibility="{Binding Inspector, Converter={StaticResource EnumToVis}, ConverterParameter=Commit}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="14,12,14,0">
+                        <TextBlock Text="{Binding SelectedCommit.Subject}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding SelectedCommit.Body}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Visibility="{Binding SelectedCommit.HasBody, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="DETAILS"/>
+                        <ItemsControl ItemsSource="{Binding CommitDetails}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="70"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Key}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
+                                                 BorderThickness="0" Background="Transparent" Padding="0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Style="{StaticResource DefaultButton}" Content="Show changes" Margin="0,0,6,6"
+                                    ToolTip="Current version = this commit, compared version = its parent"
+                                    Click="CommitCompareParent_Click"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Set as current" Margin="0,0,6,6"
+                                    Click="CommitSetCurrent_Click"/>
+                            <Button Style="{StaticResource DefaultButton}" Content="Compare with" Margin="0,0,6,6"
+                                    ToolTip="Set as the compared version" Click="CommitSetCompared_Click"/>
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Margin="0,8,0,6">
+                            <Run Text="CHANGED FILES ("/><Run Text="{Binding CommitChanges.Count, Mode=OneWay}"/><Run Text=")"/>
+                        </TextBlock>
+                    </StackPanel>
+                    <ListBox Grid.Row="1" x:Name="CommitFilesList" Style="{StaticResource PlainList}" Margin="0,0,0,0"
+                             ItemsSource="{Binding CommitChanges}" SelectionChanged="CommitFiles_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource FileChangeTemplate}" Margin="14,0"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Grid>
+
+            <!-- Empty state -->
+            <Border Grid.ColumnSpan="5" Background="White" Visibility="{Binding HasRepo, Converter={StaticResource BoolToVisInverted}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                    <TextBlock Text="No repository yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Add a local git repository to browse its folders as a graph, read its history and compare versions."
+                               TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,8,0,18"/>
+                    <Button Style="{StaticResource PrimaryButton}" Content="Add repository…" HorizontalAlignment="Center" Click="AddRepo_Click"/>
+                    <TextBlock Text="{Binding Error}" Foreground="#86181D" TextWrapping="Wrap" TextAlignment="Center" Margin="0,14,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

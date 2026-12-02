@@ -1,0 +1,55 @@
+namespace PeteKLink.Services;
+
+/// <summary>
+/// Command line: <c>PeteKLink.exe [repoPath]</c>.
+/// Snapshot mode (for automated checks; never saves settings):
+/// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--compare REF] [--expand changes|all] [--fit] [--size 1400x860]</c>
+/// </summary>
+public sealed class StartupOptions
+{
+    public string? RepoPath { get; private set; }
+    public string? SnapshotPath { get; private set; }
+    public string? SelectPath { get; private set; }
+    public string? LeftTab { get; private set; }
+    public string? CenterTab { get; private set; }
+    public int? CommitIndex { get; private set; }
+    public string? Compare { get; private set; }
+    public string? Expand { get; private set; }
+    public bool Fit { get; private set; }
+    public int Width { get; private set; } = 1400;
+    public int Height { get; private set; } = 860;
+
+    public bool IsSnapshot => SnapshotPath is not null;
+
+    public static StartupOptions Parse(string[] args)
+    {
+        var o = new StartupOptions();
+        for (int i = 0; i < args.Length; i++)
+        {
+            string Next() => i + 1 < args.Length ? args[++i] : "";
+            switch (args[i])
+            {
+                case "--snapshot": o.SnapshotPath = Next(); break;
+                case "--select": o.SelectPath = Next(); break;
+                case "--left": o.LeftTab = Next(); break;
+                case "--center": o.CenterTab = Next(); break;
+                case "--commit": o.CommitIndex = int.TryParse(Next(), out var c) ? c : null; break;
+                case "--compare": o.Compare = Next(); break;
+                case "--expand": o.Expand = Next(); break;
+                case "--fit": o.Fit = true; break;
+                case "--size":
+                    var parts = Next().Split('x');
+                    if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
+                    {
+                        o.Width = w;
+                        o.Height = h;
+                    }
+                    break;
+                default:
+                    if (!args[i].StartsWith("--", StringComparison.Ordinal)) o.RepoPath = args[i];
+                    break;
+            }
+        }
+        return o;
+    }
+}

@@ -37,6 +37,9 @@ public partial class MainWindow : Window
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
         SetupGraphSettings();
         vm.FileView.ContentChanged += UpdateFileContent;
+        CodeList.PreviewMouseWheel += FastWheel;
+        MarkdownViewer.PreviewMouseWheel += FastWheel;
+        ImageScroll.PreviewMouseWheel += FastWheel;
         UpdateFileContent();
         LabelRadiusSlider.Value = vm.Settings.LabelRadius is double radius ? Math.Clamp(radius, 40, 620) : LabelRadiusSlider.Maximum;
         ApplyLabelRadius();
@@ -804,6 +807,31 @@ public partial class MainWindow : Window
     }
 
     string? _renderedMarkdown;
+
+    /// <summary>File View scrolls further per wheel notch than WPF's default (3 lines / 48 px).</summary>
+    void FastWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None) return; // Ctrl+wheel etc. keep their meaning
+        var viewer = sender as ScrollViewer ?? FindScrollViewer((DependencyObject)sender);
+        if (viewer is null) return;
+        double notches = e.Delta / 120.0;
+        if (viewer.CanContentScroll && sender == CodeList)
+            viewer.ScrollToVerticalOffset(viewer.VerticalOffset - notches * 8); // lines
+        else
+            viewer.ScrollToVerticalOffset(viewer.VerticalOffset - notches * 180); // pixels
+        e.Handled = true;
+    }
+
+    static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer sv) return sv;
+            if (FindScrollViewer(child) is ScrollViewer found) return found;
+        }
+        return null;
+    }
 
     void MarkdownMode_Click(object sender, RoutedEventArgs e)
     {

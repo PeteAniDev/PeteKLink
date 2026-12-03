@@ -603,8 +603,23 @@
                                         <TextBlock Text="{Binding FileView.Subtitle}" Foreground="{StaticResource TextSecondaryBrush}"
                                                    Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding FileView.Stats}" FontFamily="{StaticResource CodeFont}"
-                                               VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FileView.Stats}" FontFamily="{StaticResource CodeFont}"
+                                                   VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <!-- Markdown: rendered or as text; images: fit or 100% -->
+                                        <StackPanel x:Name="MarkdownModeBar" Orientation="Horizontal" Margin="12,0,0,0" Visibility="Collapsed">
+                                            <ToggleButton x:Name="MarkdownPreviewButton" Style="{StaticResource DefaultButton}" Content="Preview"
+                                                          Click="MarkdownMode_Click" ToolTip="Show the Markdown rendered"/>
+                                            <ToggleButton x:Name="MarkdownSourceButton" Style="{StaticResource DefaultButton}" Content="Source" Margin="4,0,0,0"
+                                                          Click="MarkdownMode_Click" ToolTip="Show the Markdown as text (or its changes)"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="ImageModeBar" Orientation="Horizontal" Margin="12,0,0,0" Visibility="Collapsed">
+                                            <ToggleButton x:Name="ImageFitButton" Style="{StaticResource DefaultButton}" Content="Fit"
+                                                          Click="ImageMode_Click" ToolTip="Shrink large images to fit"/>
+                                            <ToggleButton x:Name="ImageActualButton" Style="{StaticResource DefaultButton}" Content="100%" Margin="4,0,0,0"
+                                                          Click="ImageMode_Click" ToolTip="Show images at their real size"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </Grid>
                             </Border>
                             <Border Grid.Row="1" Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningLineBrush}"
@@ -617,6 +632,12 @@
                                      BorderThickness="0" FontFamily="{StaticResource CodeFont}" FontSize="12"
                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                      ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+                            <FlowDocumentScrollViewer x:Name="MarkdownViewer" Grid.Row="2" Visibility="Collapsed" IsToolBarVisible="False"
+                                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                      Background="White" Focusable="True"/>
+                            <ScrollViewer x:Name="ImageScroll" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource BoxBrush}">
+                                <UniformGrid x:Name="ImagePanes" Rows="1"/>
+                            </ScrollViewer>
                         </Grid>
                     </TabItem>
                 </TabControl>

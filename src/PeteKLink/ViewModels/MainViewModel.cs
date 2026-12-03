@@ -989,6 +989,54 @@ public sealed class MainViewModel : ObservableObject
         }
         if (gen != _fileGen) return;
         ShowDiff(node.Path, subtitle, node.Change, diff, showDiff);
+        var after = showDiff ? current : node.Change == ChangeKind.Deleted ? compared : current;
+        await ShowRichAsync(gen, node.Path, node.OldPath, node.Change, showDiff ? compared : null, after);
+    }
+
+    static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".tif", ".tiff" };
+
+    public static bool IsImagePath(string path) => ImageExtensions.Contains(Path.GetExtension(path));
+
+    public static bool IsMarkdownPath(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown";
+
+    /// <summary>After the text/diff is shown: images (before and after) and Markdown (for the preview).</summary>
+    async Task ShowRichAsync(int gen, string path, string? oldPath, ChangeKind change, VersionRef? before, VersionRef after)
+    {
+        var repo = Repo;
+        if (repo is null) return;
+        bool deleted = change == ChangeKind.Deleted;
+        try
+        {
+            if (IsImagePath(path))
+            {
+                var afterBytes = deleted && before is not null ? null : await repo.GetFileBytesAsync(after, path);
+                var beforeBytes = before is null || change == ChangeKind.Added ? null : await repo.GetFileBytesAsync(before, oldPath ?? path);
+                if (gen != _fileGen) return;
+                FileView.ShowImages(beforeBytes, afterBytes, before?.Name, after.Name);
+            }
+            else if (IsMarkdownPath(path))
+            {
+                var version = deleted && before is not null ? before : after;
+                var bytes = await repo.GetFileBytesAsync(version, deleted ? oldPath ?? path : path);
+                if (gen != _fileGen || bytes is null || !TextDecoder.TryDecode(bytes, out var text)) return;
+                int slash = path.LastIndexOf('/');
+                FileView.ShowMarkdown(text, slash < 0 ? "" : path[..slash], version);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (gen == _fileGen) Error = ex.Message;
+        }
+    }
+
+    /// <summary>A repository file's bytes at the version shown in the File View (images inside a Markdown preview).</summary>
+    public async Task<byte[]?> GetShownFileBytesAsync(string path)
+    {
+        if (Repo is null) return null;
+        try { return await Repo.GetFileBytesAsync(FileView.ContentVersion ?? CurrentVersion, path); }
+        catch (Exception) { return null; }
     }
 
     void ShowDiff(string title, string subtitle, ChangeKind change, FileDiff diff, bool isDiff)
@@ -1037,5 +1085,6 @@ public sealed class MainViewModel : ObservableObject
         var diff = await repo.GetFileDiffAsync(oldVersion, newVersion, change.Path, change.OldPath, change.Kind);
         if (gen != _fileGen) return;
         ShowDiff(change.Path, $"Changes in commit {commit.ShortHash}: {commit.Subject}", change.Kind, diff, true);
+        await ShowRichAsync(gen, change.Path, change.OldPath, change.Kind, oldVersion, newVersion);
     }
 }

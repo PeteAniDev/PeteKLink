@@ -105,7 +105,30 @@ public sealed class GitRepository
             catch (UnauthorizedAccessException) { return null; }
         }
         var (code, data) = await GitRunner.RunBytesAsync(Root, "show", $"{version.Ref}:{path}");
-        return code == 0 ? data : null;
+        if (code != 0) return null;
+        return await ReadLfsObjectAsync(data) ?? data;
+    }
+
+    static readonly byte[] LfsPointerStart = System.Text.Encoding.ASCII.GetBytes("version https://git-lfs.github.com/spec/v1");
+    string? _lfsObjects;
+
+    /// <summary>A Git LFS pointer → the real file from the local LFS store (.git/lfs/objects), if it was downloaded.
+    /// Null when the data isn't a pointer or the object isn't there (no network access).</summary>
+    async Task<byte[]?> ReadLfsObjectAsync(byte[] data)
+    {
+        if (data.Length > 1024 || !data.AsSpan().StartsWith(LfsPointerStart)) return null;
+        var text = System.Text.Encoding.ASCII.GetString(data);
+        var oid = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("oid sha256:", StringComparison.Ordinal))?[11..];
+        if (oid is null || oid.Length < 5) return null;
+        if (_lfsObjects is null)
+        {
+            var r = await GitRunner.RunAsync(Root, "rev-parse", "--git-common-dir");
+            var gitDir = r.Ok ? r.Output.Trim() : ".git";
+            _lfsObjects = Path.Combine(Path.IsPathRooted(gitDir) ? gitDir : Path.Combine(Root, gitDir), "lfs", "objects");
+        }
+        var file = Path.Combine(_lfsObjects, oid[..2], oid[2..4], oid);
+        try { return File.Exists(file) ? await File.ReadAllBytesAsync(file) : null; }
+        catch (IOException) { return null; }
     }
 
     // ---------------------------------------------------------------- changes

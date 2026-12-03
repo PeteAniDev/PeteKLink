@@ -14,11 +14,13 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 | **Directory** tab | The file tree, with a filter and a "changed only" toggle |
 | **History** tab | Commit history of the current version. Right-click a commit to view it, compare with it, or see its changes |
 | **Graph View** | The directory as a force-directed graph. Files and open folders are circles, collapsed folders are hexagons |
-| **File View** | The selected file's content, or its diff when it changed |
+| **File View** | The selected file's content, or its diff when it changed. Markdown is rendered (**Preview** / **Source**), images are shown (**Fit** / **100%**), with **Before** and **After** side by side when an image changed |
 | **Inspector** | Details of the selected file, folder or commit |
 
 ### Graph controls
 
+- **Markdown in File View:** **Preview** renders `.md` files GitHub-style: headings, lists, task lists, tables, quotes, code blocks, links and images. **Source** shows the text, or the diff when the file changed. The choice is remembered. Web links open in the browser; links to files in the repository select that file. Images in the Markdown are read from the version being viewed. SVG images show their alt text.
+- **Images in File View:** png, jpg, gif, bmp, ico and tiff, on a checkerboard so transparency shows, with their size in pixels and bytes. **Fit** shrinks large images to the view; **100%** shows real pixels. A changed image shows the compared version (**Before**) next to the current one (**After**). Git LFS files are read from the local LFS store; one that was never downloaded can't be shown.
 - Click a node to select it. Double-click a folder to open or close it, or double-click a file to open it in File View.
 - Drag a node to move it. Drag the background to pan, and use the mouse wheel to zoom. `F` fits the graph to the view.
 - Right-click a node for: **View** (File View), **Open**, **Show in Explorer**, **Copy path** (relative to the repository folder, e.g. `src\PeteKLink\App.xaml`), **Copy file path** (full path) and **Hide**. `.gitignore` files start hidden (Settings > Hide .gitignore files in graph). A hidden node (and everything under it) is greyed out in the Directory tab; select it there to show it again.

@@ -21,6 +21,9 @@ public sealed class AppSettings
     public bool FileTypesPanelOpen { get; set; } = true;
     public GraphAppearance GraphAppearance { get; set; } = new();
     public bool GraphSettingsOpen { get; set; }
+    /// <summary>File View: Markdown shown rendered (else as text/diff); images fit to the view (else 100%).</summary>
+    public bool MarkdownPreview { get; set; } = true;
+    public bool ImageFit { get; set; } = true;
     /// <summary>Open sections of the Graph settings panel.</summary>
     public HashSet<string> GraphSettingsSections { get; set; } = new() { "display", "forces" };
     public double? WindowLeft { get; set; }

@@ -36,6 +36,8 @@ public partial class MainWindow : Window
 
         Graph.ShowLabels = vm.Settings.ShowGraphLabels;
         SetupGraphSettings();
+        vm.FileView.ContentChanged += UpdateFileContent;
+        UpdateFileContent();
         LabelRadiusSlider.Value = vm.Settings.LabelRadius is double radius ? Math.Clamp(radius, 40, 620) : LabelRadiusSlider.Maximum;
         ApplyLabelRadius();
         ShowLabelsMenu.IsChecked = vm.Settings.ShowGraphLabels;
@@ -766,6 +768,136 @@ public partial class MainWindow : Window
     void CollapseAll_Click(object sender, RoutedEventArgs e) => Graph.CollapseAll();
 
     // The slider's top value means "every name".
+    // ------------------------------------------------------------------ File View: Markdown preview and images
+
+    void UpdateFileContent()
+    {
+        var fv = _vm.FileView;
+        bool markdown = fv.Kind == FileViewKind.Markdown;
+        bool image = fv.Kind == FileViewKind.Image;
+        bool preview = markdown && _vm.Settings.MarkdownPreview;
+
+        MarkdownModeBar.Visibility = markdown ? Visibility.Visible : Visibility.Collapsed;
+        MarkdownPreviewButton.IsChecked = _vm.Settings.MarkdownPreview;
+        MarkdownSourceButton.IsChecked = !_vm.Settings.MarkdownPreview;
+        ImageModeBar.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
+        ImageFitButton.IsChecked = _vm.Settings.ImageFit;
+        ImageActualButton.IsChecked = !_vm.Settings.ImageFit;
+
+        CodeList.Visibility = preview || image ? Visibility.Collapsed : Visibility.Visible;
+        MarkdownViewer.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
+        ImageScroll.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
+
+        if (preview && !ReferenceEquals(_renderedMarkdown, fv.Markdown))
+        {
+            _renderedMarkdown = fv.Markdown;
+            MarkdownViewer.Document = MarkdownRenderer.Render(fv.Markdown ?? "", fv.MarkdownFolder,
+                _vm.GetShownFileBytesAsync, OpenMarkdownLink);
+        }
+        if (!markdown)
+        {
+            _renderedMarkdown = null;
+            MarkdownViewer.Document = null;
+        }
+        if (image) BuildImagePanes();
+        else ImagePanes.Children.Clear();
+    }
+
+    string? _renderedMarkdown;
+
+    void MarkdownMode_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Settings.MarkdownPreview = sender == MarkdownPreviewButton;
+        UpdateFileContent();
+    }
+
+    void ImageMode_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Settings.ImageFit = sender == ImageFitButton;
+        UpdateFileContent();
+    }
+
+    /// <summary>A link in the Markdown preview: web links open in the browser, repository paths are selected.</summary>
+    void OpenMarkdownLink(string target)
+    {
+        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto")
+        {
+            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+            catch (Exception ex) { _vm.Error = ex.Message; }
+            return;
+        }
+        if (_vm.Root?.Find(target.TrimEnd('/')) is RepoNode node) _ = SelectNodeAsync(node, SelectionSource.Code);
+        else _vm.Error = $"\"{target}\" is not in this version of the repository.";
+    }
+
+    void BuildImagePanes()
+    {
+        var fv = _vm.FileView;
+        bool fit = _vm.Settings.ImageFit;
+        ImageScroll.HorizontalScrollBarVisibility = fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        ImageScroll.VerticalScrollBarVisibility = fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        ImagePanes.Children.Clear();
+        bool both = fv.ImageBefore is not null && fv.ImageAfter is not null;
+        if (fv.ImageBefore is not null) ImagePanes.Children.Add(ImagePane(fv.ImageBefore, both || fv.ImageAfter is null ? "Before · " + fv.BeforeLabel : null, fit));
+        if (fv.ImageAfter is not null) ImagePanes.Children.Add(ImagePane(fv.ImageAfter, both ? "After · " + fv.AfterLabel : null, fit));
+    }
+
+    static FrameworkElement ImagePane(byte[] bytes, string? caption, bool fit)
+    {
+        var bmp = MarkdownRenderer.Decode(bytes);
+        var panel = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
+        var info = new TextBlock { Margin = new Thickness(0, 0, 0, 8), TextTrimming = TextTrimming.CharacterEllipsis };
+        info.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        if (caption is not null) info.Inlines.Add(new System.Windows.Documents.Run(caption + "   ") { FontWeight = FontWeights.SemiBold });
+        info.Inlines.Add(new System.Windows.Documents.Run(
+            (bmp is null ? "" : $"{bmp.PixelWidth:N0} × {bmp.PixelHeight:N0} px · ") + Format.Size(bytes.LongLength)));
+        DockPanel.SetDock(info, Dock.Top);
+        panel.Children.Add(info);
+        if (bmp is null)
+        {
+            panel.Children.Add(new TextBlock { Text = "This image can't be shown (unsupported or damaged).", Foreground = Palette.TextMuted });
+            return panel;
+        }
+        var image = new Image { Source = bmp, SnapsToDevicePixels = true };
+        if (fit)
+        {
+            image.Stretch = Stretch.Uniform;
+            image.StretchDirection = StretchDirection.DownOnly;
+            image.MaxWidth = bmp.PixelWidth;
+            image.MaxHeight = bmp.PixelHeight;
+        }
+        else
+        {
+            image.Stretch = Stretch.Fill;
+            image.Width = bmp.PixelWidth;
+            image.Height = bmp.PixelHeight;
+        }
+        // Fit only ever shrinks; at 100% pixel art stays crisp.
+        RenderOptions.SetBitmapScalingMode(image, fit ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
+        panel.Children.Add(new Border
+        {
+            Background = Checker, BorderBrush = Palette.Line, BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Child = image,
+        });
+        return panel;
+    }
+
+    static readonly Brush Checker = MakeChecker();
+
+    static Brush MakeChecker()
+    {
+        var light = new SolidColorBrush(Color.FromRgb(0xE8, 0xEB, 0xEF));
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(Brushes.White, null, new RectangleGeometry(new Rect(0, 0, 16, 16))));
+        var squares = new GeometryGroup();
+        squares.Children.Add(new RectangleGeometry(new Rect(0, 0, 8, 8)));
+        squares.Children.Add(new RectangleGeometry(new Rect(8, 8, 8, 8)));
+        group.Children.Add(new GeometryDrawing(light, null, squares));
+        var brush = new DrawingBrush(group) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 16, 16), ViewportUnits = BrushMappingMode.Absolute };
+        brush.Freeze();
+        return brush;
+    }
+
     // ------------------------------------------------------------------ graph settings panel
 
     GraphSettingsPanel _graphSettings = null!;

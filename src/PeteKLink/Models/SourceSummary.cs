@@ -190,7 +190,7 @@ public static partial class SourceSummaries
             current.Append(Regex.Replace(line, @"\s+", " "));
         }
         Flush();
-        return string.Join("\n", paragraphs.Select(p => p.Trim()).Where(p => p.Length > 0));
+        return string.Join("\n\n", paragraphs.Select(p => p.Trim()).Where(p => p.Length > 0));
     }
 
     static string Dedent(string text)

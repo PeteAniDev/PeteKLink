@@ -19,6 +19,10 @@ A Windows desktop app (WPF, .NET 10) for managing repositories and Claude work. 
 
 ### Graph controls
 
+- **Source file summary** (Inspector): a source file's own description shows under its name, as **SUMMARY**:
+  - `.cs`: the `/// <summary>` of the type named like the file (else the first documented type), with the type shown above it.
+  - `.py`: the module docstring.
+  - JS/TS, shaders, C/C++, PowerShell and shell scripts: the comment block at the top of the file. Licence headers are skipped.
 - **Markdown in File View:** **Preview** renders `.md` files GitHub-style: headings, lists, task lists, tables, quotes, code blocks, links and images. **Source** shows the text, or the diff when the file changed. The choice is remembered. Web links open in the browser; links to files in the repository select that file. Images in the Markdown are read from the version being viewed. SVG images show their alt text.
 - **Images in File View:** png, jpg, gif, bmp, ico and tiff, on a checkerboard so transparency shows, with their size in pixels and bytes. **Fit** shrinks large images to the view; **100%** shows real pixels. A changed image shows the compared version (**Before**) next to the current one (**After**). Git LFS files are read from the local LFS store; one that was never downloaded can't be shown.
 - Click a node to select it. Double-click a folder to open or close it, or double-click a file to open it in File View.

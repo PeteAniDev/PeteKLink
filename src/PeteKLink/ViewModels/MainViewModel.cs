@@ -87,6 +87,28 @@ public sealed class MainViewModel : ObservableObject
     string? _lastCommitText;
     public string? LastCommitText { get => _lastCommitText; private set => Set(ref _lastCommitText, value); }
 
+    SourceSummary? _fileSummary;
+    /// <summary>The selected source file's own description (doc comment / docstring), if it has one.</summary>
+    public SourceSummary? FileSummary { get => _fileSummary; private set => Set(ref _fileSummary, value); }
+
+    async Task LoadFileSummaryAsync(int gen, RepoNode node)
+    {
+        var repo = Repo;
+        if (repo is null || node.IsFolder || !SourceSummaries.Supports(node.Path)) return;
+        if (node.Size > 2_000_000) return;
+        try
+        {
+            var version = node.Change == ChangeKind.Deleted && !ComparedVersion.IsNone ? ComparedVersion : CurrentVersion;
+            var bytes = await repo.GetFileBytesAsync(version, node.Path);
+            if (gen != _inspectGen || bytes is null || !TextDecoder.TryDecode(bytes, out var text)) return;
+            FileSummary = SourceSummaries.Extract(text, node.Path);
+        }
+        catch (Exception)
+        {
+            // no summary then
+        }
+    }
+
     string? _error;
     public string? Error { get => _error; set => Set(ref _error, value); }
 
@@ -939,6 +961,8 @@ public sealed class MainViewModel : ObservableObject
         NodeDetails.Add(new("Version", CurrentVersion.Name));
 
         LastCommitText = "Loading…";
+        FileSummary = null;
+        var summaryTask = LoadFileSummaryAsync(gen, node);
         var fileTask = LoadFileViewAsync(node);
         var repo = Repo;
         LastCommitInfo? last = null;
@@ -954,6 +978,7 @@ public sealed class MainViewModel : ObservableObject
                 ? "Not committed yet"
                 : $"{last.Subject}\n{last.ShortHash} · {last.Author} · {Format.RelativeTime(last.Date)}";
         await fileTask;
+        await summaryTask;
     }
 
     async Task LoadFileViewAsync(RepoNode node)

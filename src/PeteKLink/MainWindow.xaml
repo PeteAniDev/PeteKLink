@@ -699,6 +699,15 @@
                             </StackPanel>
                         </Grid>
 
+                        <StackPanel Visibility="{Binding FileSummary, Converter={StaticResource NullToVis}}"
+                                    ToolTip="The file's own description: a C# type's &lt;summary&gt;, a Python docstring or the comment at the top">
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="SUMMARY"/>
+                            <TextBlock Text="{Binding FileSummary.Subject}" FontFamily="{StaticResource CodeFont}" FontSize="11.5"
+                                       Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"
+                                       Visibility="{Binding FileSummary.Subject, Converter={StaticResource NullToVis}}"/>
+                            <TextBlock Text="{Binding FileSummary.Text}" TextWrapping="Wrap" LineHeight="18"/>
+                        </StackPanel>
+
                         <TextBlock Style="{StaticResource SectionHeader}" Text="DETAILS"/>
                         <ItemsControl ItemsSource="{Binding NodeDetails}">
                             <ItemsControl.ItemTemplate>

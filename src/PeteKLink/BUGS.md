@@ -1,0 +1,1 @@
+- **Source summaries are heuristic:** a C# type whose declaration spans lines oddly (e.g. a modifier on its own line) or a top comment that is not a description (a TODO, a region marker) may be missed or shown. Only the first 1200 characters are shown.

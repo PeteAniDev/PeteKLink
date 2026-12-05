@@ -8,10 +8,7 @@
 - **Node right-click menu** is untested by hand (popups do not show in snapshots). Hide/unhide and commit comparison were checked via `--hide` / `--current` / `--compare` snapshots.
 - **Hidden nodes are not saved:** they reset when you switch repositories or restart the app (they do survive Refresh and version changes).
 - **Two-step version picker** clicks are untested by hand. Both steps were checked as rendered images (`--picker -` / `--picker BRANCH`), and picking was checked via `--current`.
-- **Merged branches:** a branch's history follows every parent (plain `git log`), so commits merged in from other branches show up in it too. `--first-parent` would show only the branch's own line.
-- **Bug overlay mouse and menu actions untested by hand:** Ctrl+drag linking, the status dropdown, the right-click menus, F2 and double-click rename were not clicked. Rename, link and unlink were checked through the same code paths (snapshot options on scratch copies of PeteKlip's and Plonky's BUGS.md), and the overlay was checked as rendered images.
 - **Bug matching is a heuristic:** a backtick mention links to at most 3 files with that name or stem; a more common name links to nothing. Short code names can match an unrelated file (e.g. `ff.sheet` matches any `ff.*`).
-- **Two BUGS.md entries with the same first line:** rename/link finds an entry by its first line, so it would edit the first of the two.
 - **Bug overlay uses the working tree's BUGS.md** even when the current version is an older commit, so links to files missing from that version are dropped.
 - **File types panel clicks untested by hand:** the checkboxes, right-click 'only this type', Show all / Hide all and collapsing were not clicked; hiding was checked through the same code path (--hide-types) as rendered images. The panel can cover the right edge of the graph; collapse it if so.
 - **Notes overlay clicks untested by hand:** the Notes toggle, clicking/double-clicking/right-clicking a note and the Inspector's "Mentioned in" links were not clicked. Selection and rendering were checked as images (--notes / --note N / --select) on SlimeProblem, Meowmunitions, PeteKlip and a scratch repo with a nested CLAUDE.md.
@@ -24,3 +21,11 @@
 - **LFS file sizes:** for a committed version, the Inspector's Size for a Git LFS file is the pointer's size (about 130 B), not the real file's; File View shows the real image and size.
 - **Markdown preview untested by hand:** link clicks (browser and in-repo), scrolling, and the Preview/Source and Fit/100% buttons were checked only in snapshots. Remote images (http) are downloaded when shown; GitHub-only syntax (alerts like [!NOTE], math, mermaid) is shown as plain text.
 - **Source summaries are heuristic:** a C# type whose declaration spans lines oddly (e.g. a modifier on its own line) or a top comment that is not a description (a TODO, a region marker) may be missed or shown. Only the first 1200 characters are shown.
+
+## Fixed
+
+- **Bug overlay mouse and menu actions untested by hand:** Ctrl+drag linking, the status dropdown, the right-click menus, F2 and double-click rename were not clicked. Rename, link and unlink were checked through the same code paths (snapshot options on scratch copies of PeteKlip's and Plonky's BUGS.md), and the overlay was checked as rendered images.
+
+## Ignored
+
+- **Merged branches:** a branch's history follows every parent (plain `git log`), so commits merged in from other branches show up in it too. `--first-parent` would show only the branch's own line.

@@ -752,7 +752,7 @@ public sealed class MainViewModel : ObservableObject
     {
         var repo = Repo;
         var root = Root;
-        var old = Bugs.ToDictionary(b => b.Title, b => b);
+        var old = Bugs.GroupBy(b => b.GraphNode.Path).ToDictionary(g => g.Key, g => g.First());
         var bugs = new List<BugEntry>();
         BugFilePath = repo is null ? null : BugDocument.FindFile(repo.Root);
         if (BugFilePath is not null && root is not null)
@@ -764,7 +764,7 @@ public sealed class MainViewModel : ObservableObject
                 foreach (var b in bugs)
                 {
                     b.Links = linker.Resolve(b);
-                    if (old.TryGetValue(b.Title, out var o) && o.GraphNode.Placed)
+                    if (old.TryGetValue(b.GraphNode.Path, out var o) && o.GraphNode.Placed)
                     {
                         b.GraphNode.X = o.GraphNode.X;
                         b.GraphNode.Y = o.GraphNode.Y;
@@ -787,7 +787,7 @@ public sealed class MainViewModel : ObservableObject
 
         if (SelectedBug is not null)
         {
-            var again = bugs.FirstOrDefault(b => b.Title == SelectedBug.Title);
+            var again = FindBug(bugs, SelectedBug.Title, SelectedBug.DisplayBody, SelectedBug.SameTitleIndex);
             SelectedBug = again;
             if (again is null && Inspector == InspectorKind.Bug) Inspector = InspectorKind.None;
         }
@@ -804,6 +804,16 @@ public sealed class MainViewModel : ObservableObject
         SelectedNote = null;
         SelectedBug = bug;
         Inspector = InspectorKind.Bug;
+    }
+
+    /// <summary>A bug again after BUGS.md was re-read: by title, then (when two share it) by its text, then by
+    /// which of them it was.</summary>
+    public static BugEntry? FindBug(IEnumerable<BugEntry> bugs, string title, string? body, int sameTitleIndex)
+    {
+        var named = bugs.Where(b => b.Title == title).ToList();
+        if (named.Count <= 1) return named.FirstOrDefault();
+        return named.FirstOrDefault(b => body is not null && b.DisplayBody == body)
+               ?? named.ElementAtOrDefault(sameTitleIndex) ?? named[0];
     }
 
     public async Task RenameBugAsync(BugEntry bug, string newTitle)

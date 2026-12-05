@@ -36,6 +36,8 @@ public sealed class RepoState
     public string? Inspector { get; set; }
     public string? SelectedPath { get; set; }
     public string? SelectedBug { get; set; }
+    public string? SelectedBugText { get; set; }
+    public int SelectedBugIndex { get; set; }
     public string? SelectedNote { get; set; }
     public string? SelectedCommit { get; set; }
     public int LeftTab { get; set; }

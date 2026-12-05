@@ -8,12 +8,23 @@ public enum BugStatus { Open, Fixed, Ignored }
 /// <summary>One entry of BUGS.md.</summary>
 public sealed class BugEntry : OverlayItem
 {
-    public BugEntry(string title) : base(title, "bug:") { }
+    /// <param name="sameTitleIndex">How many earlier entries have this title (0 for the first): keeps graph keys unique.</param>
+    public BugEntry(string title, int sameTitleIndex = 0) : base(title, "bug:", sameTitleIndex == 0 ? "" : $"#{sameTitleIndex + 1}")
+    {
+        SameTitleIndex = sameTitleIndex;
+    }
+
+    /// <summary>How many earlier entries have the same title.</summary>
+    public int SameTitleIndex { get; }
 
     public string? Date { get; init; }
     public BugStatus Status { get; init; }
     /// <summary>The entry's first line as it was read: used to find the entry again when writing.</summary>
     public string TitleLine { get; set; } = "";
+    /// <summary>The whole entry as it was read, and how many earlier entries share its first line: together they
+    /// find the right one of two entries that start alike.</summary>
+    public string EntryText { get; init; } = "";
+    public int Occurrence { get; init; }
     public bool HeadingStyle { get; init; }
 
     public override string DisplayBody => string.Join("\n", Body.Split('\n')
@@ -67,9 +78,13 @@ public static partial class BugDocument
     {
         var (lines, _, _) = Read(path);
         var list = new List<BugEntry>();
+        var firstLines = new Dictionary<string, int>(StringComparer.Ordinal);
+        var titles = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var span in Parse(lines))
         {
             var first = lines[span.Start];
+            int occurrence = firstLines.GetValueOrDefault(first);
+            firstLines[first] = occurrence + 1;
             string title, body;
             string? date = null;
             if (span.Heading)
@@ -88,12 +103,16 @@ public static partial class BugDocument
                     .Select(l => l.Trim()))).Trim();
             }
 
-            var bug = new BugEntry(title)
+            int sameTitle = titles.GetValueOrDefault(title);
+            titles[title] = sameTitle + 1;
+            var bug = new BugEntry(title, sameTitle)
             {
                 Date = date,
                 Status = span.Status,
                 Body = body,
                 TitleLine = first,
+                EntryText = Block(lines, span),
+                Occurrence = occurrence,
                 HeadingStyle = span.Heading,
             };
             for (int i = span.Start; i < span.End; i++)
@@ -344,10 +363,15 @@ public static partial class BugDocument
         lines.InsertRange(at, insert);
     }
 
+    static string Block(List<string> lines, Span span) => string.Join("\n", lines.Skip(span.Start).Take(span.End - span.Start));
+
     static void Edit(string path, BugEntry bug, Action<List<string>, Span> edit)
     {
         var (lines, newline, encoding) = Read(path);
-        var span = Parse(lines).FirstOrDefault(s => lines[s.Start] == bug.TitleLine)
+        // Entries can start alike: prefer the one whose whole text is unchanged, else the same occurrence.
+        var matches = Parse(lines).Where(s => lines[s.Start] == bug.TitleLine).ToList();
+        var span = matches.FirstOrDefault(s => Block(lines, s) == bug.EntryText)
+                   ?? (bug.Occurrence < matches.Count ? matches[bug.Occurrence] : null)
                    ?? throw new InvalidOperationException($"\"{bug.Title}\" was not found in BUGS.md: it may have been edited. Refresh and try again.");
         bool endsWithNewline = lines.Count > 0 && lines[^1].Length == 0;
         edit(lines, span);

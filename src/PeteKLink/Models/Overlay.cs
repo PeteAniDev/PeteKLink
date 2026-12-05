@@ -24,10 +24,11 @@ public abstract class OverlayItem : INotifyPropertyChanged
 {
     string _title;
 
-    protected OverlayItem(string title, string keyPrefix)
+    /// <param name="keySuffix">Tells apart items with the same title (e.g. two bugs named alike).</param>
+    protected OverlayItem(string title, string keyPrefix, string keySuffix = "")
     {
         _title = title;
-        GraphNode = new RepoNode(title, keyPrefix + title, false, null) { Overlay = this };
+        GraphNode = new RepoNode(title, keyPrefix + title + keySuffix, false, null) { Overlay = this };
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

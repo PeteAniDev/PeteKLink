@@ -162,6 +162,8 @@ public partial class MainWindow : Window
             Inspector = _vm.Inspector.ToString(),
             SelectedPath = _vm.SelectedNode?.Path,
             SelectedBug = _vm.SelectedBug?.Title,
+            SelectedBugText = _vm.SelectedBug?.DisplayBody,
+            SelectedBugIndex = _vm.SelectedBug?.SameTitleIndex ?? 0,
             SelectedNote = _vm.SelectedNote?.Key,
             SelectedCommit = _vm.SelectedCommit?.Hash,
             LeftTab = LeftTabs.SelectedIndex,
@@ -213,7 +215,8 @@ public partial class MainWindow : Window
             HistoryList.SelectedItem = commit;
             HistoryList.ScrollIntoView(commit);
         }
-        else if (state.Inspector == nameof(InspectorKind.Bug) && _vm.Bugs.FirstOrDefault(b => b.Title == state.SelectedBug) is BugEntry bug)
+        else if (state.Inspector == nameof(InspectorKind.Bug) && state.SelectedBug is string bugTitle
+                 && MainViewModel.FindBug(_vm.Bugs, bugTitle, state.SelectedBugText, state.SelectedBugIndex) is BugEntry bug)
             SelectBug(bug);
         else if (state.Inspector == nameof(InspectorKind.Note) && _vm.Notes.FirstOrDefault(n => n.Key == state.SelectedNote) is NoteSection note)
             SelectNote(note);
@@ -1230,7 +1233,10 @@ public partial class MainWindow : Window
                     await CommitBugRenameAsync();
                     title = newName;
                 }
-                BugEntry Current() => _vm.Bugs.First(b => b.Title == title);
+                // The bug picked by --bug, found again after each edit re-reads BUGS.md.
+                var picked = _vm.SelectedBug;
+                BugEntry Current() => (picked is null ? null : MainViewModel.FindBug(_vm.Bugs, title, picked.DisplayBody, picked.SameTitleIndex))
+                                      ?? _vm.Bugs.First(b => b.Title == title);
                 if (_options.LinkBug is string linkPath && _vm.Root?.Find(linkPath) is RepoNode linkNode)
                     await ToggleBugLinkAsync(Current(), linkNode, forceLink: true);
                 if (_options.UnlinkBug is string unlinkPath)

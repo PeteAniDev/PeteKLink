@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = vm;
         Icon = CreateAppIcon();
+        TitleIcon.Source = AppIcon.Render(64);
 
         SetupVersionPickers();
 
@@ -229,21 +230,7 @@ public partial class MainWindow : Window
         if (await _vm.OpenRepoAsync(path)) await RestoreViewStateAsync();
     }
 
-    static ImageSource CreateAppIcon()
-    {
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawRoundedRectangle(Palette.Accent, null, new Rect(0, 0, 64, 64), 12, 12);
-            var text = new FormattedText("PK", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 30, Brushes.White, 1.0);
-            dc.DrawText(text, new Point((64 - text.Width) / 2, (64 - text.Height) / 2));
-        }
-        var bmp = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
-        bmp.Render(visual);
-        bmp.Freeze();
-        return bmp;
-    }
+    static ImageSource CreateAppIcon() => AppIcon.Render(64);
 
     // ------------------------------------------------------------------ title bar
 

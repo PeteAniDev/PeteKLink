@@ -13,6 +13,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
         _options = StartupOptions.Parse(e.Args);
+        if (e.Args.Length == 2 && e.Args[0] == "--export-icon")
+        {
+            // Writes the app icon (.ico) and quits: used to make src/PeteKLink/PeteKLink.ico.
+            Controls.AppIcon.SaveIco(e.Args[1]);
+            Shutdown();
+            return;
+        }
         DispatcherUnhandledException += OnUnhandledException;
 
         var settings = SettingsStore.Load();

@@ -109,10 +109,7 @@
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="PkMenuButton" Style="{StaticResource TitleMenuButton}" Padding="8,0" Click="MenuButton_Click"
                         ToolTip="PeteKLink">
-                    <Border Background="{StaticResource AccentBrush}" CornerRadius="3" Width="24" Height="18">
-                        <TextBlock Text="PK" FontWeight="Bold" FontSize="10" Foreground="White"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <Image x:Name="TitleIcon" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <Button.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="_Add repository…" InputGestureText="Ctrl+O" Click="AddRepo_Click"/>

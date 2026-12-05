@@ -10,6 +10,7 @@
     <RootNamespace>PeteKLink</RootNamespace>
     <Product>PeteKLink</Product>
     <Version>0.1.0</Version>
+    <ApplicationIcon>PeteKLink.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

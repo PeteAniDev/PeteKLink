@@ -546,8 +546,9 @@ public sealed class GraphView : FrameworkElement
         double center = 0.024 * _look.CenterForce;
         double linkForce = _look.LinkForce;
 
-        // Repulsion between every pair of nodes.
-        for (int i = 0; i < count; i++)
+        // Repulsion: every pair for small graphs, a Barnes-Hut quadtree (O(n log n)) for big ones.
+        if (count > BarnesHutThreshold) RepelBarnesHut(nodes, charge * alpha);
+        else for (int i = 0; i < count; i++)
         {
             var a = nodes[i];
             for (int j = i + 1; j < count; j++)
@@ -616,6 +617,83 @@ public sealed class GraphView : FrameworkElement
 
         _alpha += (_alphaTarget - _alpha) * AlphaDecay;
         if (_alpha < AlphaMin && _alphaTarget == 0) _alpha = 0;
+    }
+
+    const int BarnesHutThreshold = 400;
+    const double Theta2 = 0.81; // (cell size / distance)^2 below which a cell counts as one body
+
+    sealed class Quad
+    {
+        public double X, Y, Size;     // square: left, top, side
+        public double Mass, Cx, Cy;   // centre of mass
+        public RepoNode? Body;        // set while this is a leaf holding one node
+        public Quad?[]? Kids;
+        public int Depth;
+
+        public void Insert(RepoNode n)
+        {
+            Cx = (Cx * Mass + n.X) / (Mass + 1);
+            Cy = (Cy * Mass + n.Y) / (Mass + 1);
+            Mass++;
+            if (Mass == 1) { Body = n; return; }
+            if (Depth > 24) return; // nodes on the same spot: just add up
+            if (Kids is null)
+            {
+                Kids = new Quad?[4];
+                var old = Body;
+                Body = null;
+                if (old is not null) Child(old).Insert(old);
+            }
+            Child(n).Insert(n);
+        }
+
+        Quad Child(RepoNode n)
+        {
+            double h = Size / 2;
+            int i = (n.X >= X + h ? 1 : 0) + (n.Y >= Y + h ? 2 : 0);
+            return Kids![i] ??= new Quad { X = X + (i & 1) * h, Y = Y + (i >> 1) * h, Size = h, Depth = Depth + 1 };
+        }
+    }
+
+    void RepelBarnesHut(List<RepoNode> nodes, double strength)
+    {
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var n in nodes)
+        {
+            minX = Math.Min(minX, n.X); minY = Math.Min(minY, n.Y);
+            maxX = Math.Max(maxX, n.X); maxY = Math.Max(maxY, n.Y);
+        }
+        var root = new Quad { X = minX - 1, Y = minY - 1, Size = Math.Max(maxX - minX, maxY - minY) + 2 };
+        foreach (var n in nodes) root.Insert(n);
+
+        var stack = new Stack<Quad>();
+        foreach (var a in nodes)
+        {
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var q = stack.Pop();
+                if (q.Body == a && q.Mass == 1) continue;
+                double dx = q.Cx - a.X, dy = q.Cy - a.Y;
+                double l = dx * dx + dy * dy;
+                bool far = q.Kids is null || q.Size * q.Size < Theta2 * l;
+                if (!far)
+                {
+                    foreach (var k in q.Kids!) if (k is not null) stack.Push(k);
+                    continue;
+                }
+                if (l > ChargeMaxDistance2) continue;
+                if (l < 1)
+                {
+                    dx = (_rng.NextDouble() - 0.5) * 2;
+                    dy = (_rng.NextDouble() - 0.5) * 2;
+                    l = Math.Max(1, dx * dx + dy * dy);
+                }
+                double w = strength * q.Mass / l;
+                a.VX += dx * w;
+                a.VY += dy * w;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ rendering
@@ -793,6 +871,7 @@ public sealed class GraphView : FrameworkElement
         bool showAll = _zoom >= 0.45;
         double radius = LabelRadius;
         bool limited = !double.IsInfinity(radius);
+        var labels = new List<(FormattedText Text, Point Origin, double Opacity, int Rank, double Near)>();
         foreach (var n in _nodes)
         {
             bool always = n == _selected || n == _hover;
@@ -817,11 +896,53 @@ public sealed class GraphView : FrameworkElement
             double r = Radius(n) * _zoom;
             var origin = new Point(s.X + r * 0.75 + 4, s.Y + r * 0.45);
             if (origin.X > ActualWidth || origin.Y > ActualHeight || origin.X + text.Width < 0 || origin.Y + text.Height < 0) continue;
+            int rank = always ? 0 : n.Overlay is not null ? 1 : n.IsRoot ? 2 : n.IsFolder ? 3 : 4;
+            double near = _cursor is Point cur ? (s - cur).LengthSquared : 0;
+            labels.Add((text, origin, opacity, rank, near));
+        }
+
+        // Most important first; a name that would overlap one already drawn is left out (hover to see it).
+        labels.Sort((a, b) => a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : a.Near.CompareTo(b.Near));
+        _labelGrid.Clear();
+        foreach (var (text, origin, opacity, rank, _) in labels)
+        {
+            var box = new Rect(origin.X - 2, origin.Y, text.Width + 4, text.Height);
+            if (rank > 0 && Overlaps(box)) continue;
+            Claim(box);
             if (opacity < 1) dc.PushOpacity(opacity);
-            dc.DrawRoundedRectangle(Palette.LabelHalo, null,
-                new Rect(origin.X - 2, origin.Y, text.Width + 4, text.Height), 3, 3);
+            dc.DrawRoundedRectangle(Palette.LabelHalo, null, box, 3, 3);
             dc.DrawText(text, origin);
             if (opacity < 1) dc.Pop();
+        }
+    }
+
+    // Placed label boxes, bucketed by 64 px cells so the overlap test stays cheap with many names.
+    readonly Dictionary<(int, int), List<Rect>> _labelGrid = new();
+    const double LabelCell = 64;
+
+    IEnumerable<(int, int)> Cells(Rect r)
+    {
+        for (int x = (int)Math.Floor(r.Left / LabelCell); x <= (int)Math.Floor(r.Right / LabelCell); x++)
+            for (int y = (int)Math.Floor(r.Top / LabelCell); y <= (int)Math.Floor(r.Bottom / LabelCell); y++)
+                yield return (x, y);
+    }
+
+    bool Overlaps(Rect box)
+    {
+        var shrunk = new Rect(box.X + 1, box.Y + 1, Math.Max(0, box.Width - 2), Math.Max(0, box.Height - 2));
+        foreach (var cell in Cells(box))
+            if (_labelGrid.TryGetValue(cell, out var list))
+                foreach (var other in list)
+                    if (other.IntersectsWith(shrunk)) return true;
+        return false;
+    }
+
+    void Claim(Rect box)
+    {
+        foreach (var cell in Cells(box))
+        {
+            if (!_labelGrid.TryGetValue(cell, out var list)) _labelGrid[cell] = list = new List<Rect>();
+            list.Add(box);
         }
     }
 

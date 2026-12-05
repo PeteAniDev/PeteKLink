@@ -44,6 +44,9 @@ public static partial class ClaudeNotes
     [GeneratedRegex(@"^(\S.*?)(?:\s{2,}(\S.*))?$")]
     private static partial Regex LayoutLine();
 
+    [GeneratedRegex(@"\b(layout|structure|files|folders|directory|tree|project map)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LayoutHeading();
+
     /// <summary>The CLAUDE.md files of the tree (not deleted ones), root first.</summary>
     public static List<RepoNode> FindFiles(RepoNode root) =>
         root.SelfAndDescendants()
@@ -219,7 +222,9 @@ public static partial class ClaudeNotes
             }
         }
 
-        if (names < 2 || found.Count * 2 < names) return;
+        // Under a heading that says it's a layout, renamed or missing files don't disqualify the block.
+        bool titled = LayoutHeading().IsMatch(section);
+        if (names < 2 || (titled ? found.Count == 0 : found.Count * 2 < names)) return;
         foreach (var (node, text) in found)
         {
             if (string.IsNullOrWhiteSpace(text)) continue;

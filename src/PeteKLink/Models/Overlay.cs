@@ -131,11 +131,61 @@ public sealed partial class MentionLinker
             var path = n?.Path ?? Normalize(p);
             if (seen.Add(path)) links.Add(new OverlayLink(path, true));
         }
+        var ambiguous = new List<List<RepoNode>>();
         foreach (var mention in item.Mentions)
-            foreach (var n in Match(mention, baseFolder))
+        {
+            var candidates = Candidates(mention, baseFolder);
+            if (candidates.Count > MaxMatchesPerMention)
+            {
+                ambiguous.Add(candidates);
+                continue;
+            }
+            foreach (var n in candidates)
+                if (seen.Add(n.Path)) links.Add(new OverlayLink(n.Path, false));
+        }
+        // A common name (README.md, Player) matches too many files: keep the ones nearest the item's other links.
+        foreach (var candidates in ambiguous)
+            foreach (var n in Nearest(candidates, links.Select(l => l.Path).Append(baseFolder ?? "").Where(p => p.Length > 0).ToList()))
                 if (seen.Add(n.Path)) links.Add(new OverlayLink(n.Path, false));
         return links;
     }
+
+    /// <summary>The candidates whose folder shares the most leading folders with one of <paramref name="anchors"/>;
+    /// none when nothing is shared or the best still matches too many.</summary>
+    static IEnumerable<RepoNode> Nearest(List<RepoNode> candidates, List<string> anchors)
+    {
+        if (anchors.Count == 0) return Array.Empty<RepoNode>();
+        static string[] Folders(string path)
+        {
+            var parts = path.Split('/');
+            return parts[..^1];
+        }
+        int Shared(RepoNode n)
+        {
+            var mine = Folders(n.Path);
+            int best = 0;
+            foreach (var anchor in anchors)
+            {
+                var theirs = anchor.Split('/');
+                int k = 0;
+                while (k < mine.Length && k < theirs.Length && string.Equals(mine[k], theirs[k], StringComparison.OrdinalIgnoreCase)) k++;
+                best = Math.Max(best, k);
+            }
+            return best;
+        }
+        var scored = candidates.Select(n => (Node: n, Score: Shared(n))).ToList();
+        int top = scored.Max(x => x.Score);
+        if (top == 0) return Array.Empty<RepoNode>();
+        var best = scored.Where(x => x.Score == top).Select(x => x.Node).ToList();
+        return best.Count <= MaxMatchesPerMention ? best : Array.Empty<RepoNode>();
+    }
+
+    static readonly HashSet<string> CodeExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cs", ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp",
+        ".cc", ".shader", ".hlsl", ".compute", ".cginc", ".glsl", ".ps1", ".sh", ".rb", ".swift", ".dart", ".lua", ".gd",
+        ".xaml", ".vue", ".svelte", ".php",
+    };
 
     /// <summary>The node a Layout-block name refers to: relative to <paramref name="baseFolder"/>, then repo-wide.</summary>
     public RepoNode? ResolveName(string name, string baseFolder)
@@ -157,29 +207,40 @@ public sealed partial class MentionLinker
 
     IEnumerable<RepoNode> Match(string mention, string? baseFolder = null)
     {
+        var all = Candidates(mention, baseFolder);
+        return all.Count <= MaxMatchesPerMention ? all : Array.Empty<RepoNode>();
+    }
+
+    /// <summary>Every node a mention could mean (not capped).</summary>
+    List<RepoNode> Candidates(string mention, string? baseFolder = null)
+    {
         var t = mention.Trim().TrimEnd('.', ',', ';', ')').Replace("()", "");
         t = LineSuffix().Replace(t, "");
-        if (t.Length < 2 || t.Contains(' ')) return Array.Empty<RepoNode>();
+        if (t.Length < 2 || t.Contains(' ')) return new List<RepoNode>();
         t = Normalize(t);
-        if (t.Length == 0) return Array.Empty<RepoNode>();
+        if (t.Length == 0) return new List<RepoNode>();
 
-        if (!string.IsNullOrEmpty(baseFolder) && _root.Find(baseFolder + "/" + t) is RepoNode relative) return new[] { relative };
+        if (!string.IsNullOrEmpty(baseFolder) && _root.Find(baseFolder + "/" + t) is RepoNode relative) return new List<RepoNode> { relative };
 
         if (t.Contains('/'))
         {
-            if (_root.Find(t) is RepoNode exact) return new[] { exact };
-            var suffix = _all.Where(n => n.Path.EndsWith("/" + t, StringComparison.OrdinalIgnoreCase)).Take(MaxMatchesPerMention + 1).ToList();
-            return suffix.Count <= MaxMatchesPerMention ? suffix : Array.Empty<RepoNode>();
+            if (_root.Find(t) is RepoNode exact) return new List<RepoNode> { exact };
+            return _all.Where(n => n.Path.EndsWith("/" + t, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         if (FileName().IsMatch(t) && _byName.TryGetValue(t, out var byName))
-            return byName.Count <= MaxMatchesPerMention ? byName : Array.Empty<RepoNode>();
+            return byName.ToList();
 
         // Code references such as PPLaser.Start, SavingSystem or ff.sheet: match the file named after the type/module.
         var stem = t.Split('.', '(')[0];
         if (Identifier().IsMatch(stem) && _byStem.TryGetValue(stem, out var byStem))
-            return byStem.Count <= MaxMatchesPerMention ? byStem : Array.Empty<RepoNode>();
+        {
+            // With a member (ff.sheet, Player.Jump) only source files count; a bare name may be any file (SampleScene.unity).
+            var code = byStem.Where(n => CodeExtensions.Contains(Path.GetExtension(n.Name))).ToList();
+            bool member = t.Length > stem.Length && t[stem.Length] == '.';
+            return member || code.Count > 0 ? code : byStem.ToList();
+        }
 
-        return Array.Empty<RepoNode>();
+        return new List<RepoNode>();
     }
 }

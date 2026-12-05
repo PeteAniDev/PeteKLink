@@ -91,6 +91,23 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>The selected source file's own description (doc comment / docstring), if it has one.</summary>
     public SourceSummary? FileSummary { get => _fileSummary; private set => Set(ref _fileSummary, value); }
 
+    /// <summary>A Git LFS file in a commit is a small pointer: show the real size it records instead.</summary>
+    async Task ShowLfsSizeAsync(int gen, RepoNode node)
+    {
+        if (Repo is not GitRepository repo || node.IsFolder) return;
+        try
+        {
+            var real = await repo.GetLfsSizeAsync(CurrentVersion, node.Path, node.Size);
+            if (real is not long size || gen != _inspectGen) return;
+            int i = NodeDetails.ToList().FindIndex(d => d.Key == "Size");
+            if (i >= 0) NodeDetails[i] = new("Size", Format.Size(size) + " (Git LFS)");
+        }
+        catch (Exception)
+        {
+            // keep the pointer's size
+        }
+    }
+
     async Task LoadFileSummaryAsync(int gen, RepoNode node)
     {
         var repo = Repo;
@@ -811,7 +828,9 @@ public sealed class MainViewModel : ObservableObject
     public static BugEntry? FindBug(IEnumerable<BugEntry> bugs, string title, string? body, int sameTitleIndex)
     {
         var named = bugs.Where(b => b.Title == title).ToList();
-        if (named.Count <= 1) return named.FirstOrDefault();
+        if (named.Count == 0) // renamed outside the app: the same text is the same bug
+            return string.IsNullOrWhiteSpace(body) ? null : bugs.Where(b => b.DisplayBody == body).Take(2).Count() == 1 ? bugs.First(b => b.DisplayBody == body) : null;
+        if (named.Count == 1) return named[0];
         return named.FirstOrDefault(b => body is not null && b.DisplayBody == body)
                ?? named.ElementAtOrDefault(sameTitleIndex) ?? named[0];
     }
@@ -966,6 +985,7 @@ public sealed class MainViewModel : ObservableObject
         else if (node.HasSize)
         {
             NodeDetails.Add(new("Size", Format.Size(node.Size)));
+            _ = ShowLfsSizeAsync(gen, node);
         }
         if (!string.IsNullOrEmpty(node.OldPath)) NodeDetails.Add(new("Renamed from", node.OldPath));
         NodeDetails.Add(new("Version", CurrentVersion.Name));

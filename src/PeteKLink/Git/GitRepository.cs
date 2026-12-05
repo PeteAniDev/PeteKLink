@@ -109,6 +109,23 @@ public sealed class GitRepository
         return await ReadLfsObjectAsync(data) ?? data;
     }
 
+    /// <summary>The real file size a Git LFS pointer records, or null when the data isn't a pointer.</summary>
+    public static long? LfsPointerSize(byte[] data)
+    {
+        if (data.Length > 1024 || !data.AsSpan().StartsWith(LfsPointerStart)) return null;
+        foreach (var line in System.Text.Encoding.ASCII.GetString(data).Split('\n'))
+            if (line.StartsWith("size ", StringComparison.Ordinal) && long.TryParse(line[5..].Trim(), out var size)) return size;
+        return null;
+    }
+
+    /// <summary>Reads the blob only when it is small enough to be an LFS pointer.</summary>
+    public async Task<long?> GetLfsSizeAsync(VersionRef version, string path, long blobSize)
+    {
+        if (version.IsWorkingTree || version.IsNone || blobSize > 400) return null;
+        var (code, data) = await GitRunner.RunBytesAsync(Root, "show", $"{version.Ref}:{path}");
+        return code == 0 ? LfsPointerSize(data) : null;
+    }
+
     static readonly byte[] LfsPointerStart = System.Text.Encoding.ASCII.GetBytes("version https://git-lfs.github.com/spec/v1");
     string? _lfsObjects;
 

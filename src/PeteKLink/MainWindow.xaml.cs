@@ -663,6 +663,11 @@ public partial class MainWindow : Window
         if (_vm.BugFilePath is string path) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    void BugConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedBug is BugEntry bug) _ = _vm.SetBugConfirmedAsync(bug, !bug.IsConfirmed);
+    }
+
     void BugShowInGraph_Click(object sender, RoutedEventArgs e)
     {
         if (_vm.SelectedBug is not BugEntry bug) return;
@@ -690,6 +695,9 @@ public partial class MainWindow : Window
         Add("_Rename", () => BeginRenameBug(bug), "F2");
         Add("Open _BUGS.md", () => OpenBugFile_Click(this, new RoutedEventArgs()));
         menu.Items.Add(new Separator());
+        var confirm = new MenuItem { Header = "_Confirmed", IsChecked = bug.IsConfirmed, ToolTip = "Reproduced: it's a real bug" };
+        confirm.Click += (_, _) => _ = _vm.SetBugConfirmedAsync(bug, !bug.IsConfirmed);
+        menu.Items.Add(confirm);
         // Each status offers the other two.
         switch (bug.Status)
         {
@@ -1241,6 +1249,8 @@ public partial class MainWindow : Window
                     await ToggleBugLinkAsync(Current(), linkNode, forceLink: true);
                 if (_options.UnlinkBug is string unlinkPath)
                     await _vm.UnlinkBugAsync(Current(), unlinkPath);
+                if (_options.ConfirmBug is string confirmValue)
+                    await _vm.SetBugConfirmedAsync(Current(), confirmValue is not ("off" or "no" or "false" or "0"));
                 if (_options.BugStatus is string statusName && Enum.TryParse<BugStatus>(statusName, true, out var newStatus))
                     await _vm.SetBugStatusAsync(Current(), newStatus);
                 if (_options.DeleteBug)

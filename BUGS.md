@@ -1,5 +1,7 @@
 # Potential bugs / to review
 
+- **Confirmed toggle untested by hand:** the right-click **Confirmed** item and the Inspector's **Mark confirmed** button were not clicked; marking and unmarking were checked through the same code (`--confirm-bug on|off`) on scratch copies of SlimeProblem's (heading) and PeteKLink's (bullet) BUGS.md, and the file came back byte-identical after unmarking. With a very light custom bug color, the white "✓ Confirmed" badge text and the check mark are hard to read.
+
 - **Graph toolbar overlaps when the graph is narrow:** below about 700 px the top-left (Bugs / Notes) and top-right (Fit / Expand changes / Collapse all / settings) controls draw over each other.
 
 ## Fixed

@@ -866,6 +866,21 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Adds or removes the bug's <c>**Confirmed:**</c> line in BUGS.md.</summary>
+    public async Task SetBugConfirmedAsync(BugEntry bug, bool confirmed)
+    {
+        if (BugFilePath is null || bug.IsConfirmed == confirmed) return;
+        try
+        {
+            BugDocument.SetConfirmed(BugFilePath, bug, confirmed);
+            await LoadTreeAsync();
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
     public async Task DeleteBugAsync(BugEntry bug)
     {
         if (BugFilePath is null) return;

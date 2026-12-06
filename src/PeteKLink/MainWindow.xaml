@@ -546,6 +546,13 @@
                                         <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stroke="{DynamicResource BugDarkBrush}" StrokeThickness="1.2" Stretch="Uniform"
                                               Width="11" Height="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="Open bug" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Grid Width="11" Height="11" VerticalAlignment="Center">
+                                            <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stroke="{DynamicResource BugDarkBrush}" StrokeThickness="1.2"
+                                                  Stretch="Uniform"/>
+                                            <Path Data="M 2.9,5.6 L 4.8,7.4 L 8.1,3.9" Stroke="White" StrokeThickness="1.3" StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                        </Grid>
+                                        <TextBlock Text="Confirmed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Path Data="{StaticResource BugIcon}" Fill="#28A745" Stroke="#1E7E34" StrokeThickness="1.2" Stretch="Uniform"
                                               Width="11" Height="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="Fixed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
@@ -824,6 +831,11 @@
                                     VerticalAlignment="Center">
                                 <TextBlock Text="{Binding SelectedBug.StatusText}" FontSize="11" Foreground="{DynamicResource BugDarkBrush}"/>
                             </Border>
+                            <Border Margin="6,0,0,0" Padding="7,1" CornerRadius="9" Background="{DynamicResource BugBrush}" VerticalAlignment="Center"
+                                    ToolTip="{Binding SelectedBug.ConfirmedText}"
+                                    Visibility="{Binding SelectedBug.IsConfirmed, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                <TextBlock Text="&#x2713; Confirmed" FontSize="11" Foreground="White"/>
+                            </Border>
                             <TextBlock Text="{Binding SelectedBug.Date}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
@@ -878,6 +890,23 @@
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="ACTIONS"/>
                         <WrapPanel>
+                            <Button Style="{StaticResource DefaultButton}" Margin="0,0,6,6" Click="BugConfirm_Click"
+                                    ToolTip="Adds or removes a Confirmed line (with today's date) under the bug's title in BUGS.md">
+                                <Button.Content>
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Mark confirmed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedBug.IsConfirmed}" Value="True">
+                                                        <Setter Property="Text" Value="Unmark confirmed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button.Content>
+                            </Button>
                             <Button Style="{StaticResource DefaultButton}" Content="Open BUGS.md" Margin="0,0,6,6" Click="OpenBugFile_Click"/>
                             <Button Style="{StaticResource DefaultButton}" Content="Show in graph" Margin="0,0,6,6" Click="BugShowInGraph_Click"/>
                         </WrapPanel>

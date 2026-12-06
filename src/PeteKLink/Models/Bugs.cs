@@ -27,9 +27,16 @@ public sealed class BugEntry : OverlayItem
     public int Occurrence { get; init; }
     public bool HeadingStyle { get; init; }
 
+    /// <summary>Set when the entry has a <c>**Confirmed:**</c> line: the date written there (may be empty).</summary>
+    public string? Confirmed { get; set; }
+    public bool IsConfirmed => Confirmed is not null;
+    public string ConfirmedText => string.IsNullOrWhiteSpace(Confirmed) ? "Confirmed" : $"Confirmed {Confirmed}";
+
     public override string DisplayBody => string.Join("\n", Body.Split('\n')
-        .Where(l => !l.TrimStart(' ', '-', '*').StartsWith("Related:", StringComparison.OrdinalIgnoreCase)))
+        .Where(l => !IsMetaLine(l, "Related:") && !IsMetaLine(l, "Confirmed:")))
         .Replace("**", "").Trim();
+
+    static bool IsMetaLine(string line, string key) => line.TrimStart(' ', '-', '*').StartsWith(key, StringComparison.OrdinalIgnoreCase);
 
     public string StatusText => Status switch
     {
@@ -53,6 +60,9 @@ public static partial class BugDocument
 
     [GeneratedRegex(@"^\s*(?:-\s*)?(?:\*\*)?Related:(?:\*\*)?\s*(.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex RelatedLine();
+
+    [GeneratedRegex(@"^\s*(?:-\s*)?(?:\*\*)?Confirmed:(?:\*\*)?\s*(.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex ConfirmedLine();
 
     [GeneratedRegex("`([^`\n]+)`")]
     private static partial Regex Backticks();
@@ -117,6 +127,12 @@ public static partial class BugDocument
             };
             for (int i = span.Start; i < span.End; i++)
             {
+                var conf = ConfirmedLine().Match(lines[i]);
+                if (i > span.Start && conf.Success)
+                {
+                    bug.Confirmed ??= conf.Groups[1].Value.Trim();
+                    continue;
+                }
                 var rel = RelatedLine().Match(lines[i]);
                 if (i > span.Start && rel.Success)
                     foreach (Match t in Backticks().Matches(rel.Groups[1].Value)) bug.RelatedPaths.Add(t.Groups[1].Value.Trim());
@@ -244,6 +260,37 @@ public static partial class BugDocument
             {
                 lines.Insert(span.End, text);
             }
+        });
+    }
+
+    /// <summary>Marks the bug as confirmed (a <c>**Confirmed:** date</c> line under its title) or removes that line.</summary>
+    public static void SetConfirmed(string path, BugEntry bug, bool confirmed)
+    {
+        string date = DateTime.Now.ToString("yyyy-MM-dd");
+        Edit(path, bug, (lines, span) =>
+        {
+            int existing = -1;
+            for (int i = span.Start + 1; i < span.End; i++)
+                if (ConfirmedLine().IsMatch(lines[i])) { existing = i; break; }
+            if (confirmed == (existing >= 0)) return;
+            if (!confirmed)
+            {
+                lines.RemoveAt(existing);
+                // The blank line that kept it apart from the description under a heading title.
+                if (span.Heading && existing == span.Start + 1 && existing + 1 < lines.Count
+                    && string.IsNullOrWhiteSpace(lines[existing]) && !string.IsNullOrWhiteSpace(lines[existing + 1])
+                    && !lines[existing + 1].StartsWith('#'))
+                    lines.RemoveAt(existing);
+                return;
+            }
+            if (span.Heading)
+            {
+                // Its own paragraph, so Markdown doesn't run it into the description.
+                var insert = new List<string> { "**Confirmed:** " + date };
+                if (span.Start + 1 < span.End && !string.IsNullOrWhiteSpace(lines[span.Start + 1])) insert.Add("");
+                lines.InsertRange(span.Start + 1, insert);
+            }
+            else lines.Insert(span.Start + 1, "  **Confirmed:** " + date);
         });
     }
 

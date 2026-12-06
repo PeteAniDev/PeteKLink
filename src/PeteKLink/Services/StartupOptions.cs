@@ -6,7 +6,7 @@ namespace PeteKLink.Services;
 /// Command line: <c>PeteKLink.exe [repoPath]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
-/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]</c>.
+/// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--confirm-bug on|off] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]</c>.
 /// The bug options edit BUGS.md: use them on a scratch repository.
 /// </summary>
 public sealed class StartupOptions
@@ -31,6 +31,8 @@ public sealed class StartupOptions
     public string? LinkBug { get; private set; }
     public string? UnlinkBug { get; private set; }
     public string? BugStatus { get; private set; }
+    /// <summary>"on" or "off": marks the --bug bug as confirmed or not.</summary>
+    public string? ConfirmBug { get; private set; }
     public bool DeleteBug { get; private set; }
     /// <summary>Restore from / write the captured state to these files (snapshot checks of remembering).</summary>
     public string? RestoreState { get; private set; }
@@ -76,6 +78,7 @@ public sealed class StartupOptions
                 case "--link-bug": o.LinkBug = Next(); break;
                 case "--unlink-bug": o.UnlinkBug = Next(); break;
                 case "--bug-status": o.BugStatus = Next(); break;
+                case "--confirm-bug": o.ConfirmBug = Next().ToLowerInvariant(); break;
                 case "--delete-bug": o.DeleteBug = true; break;
                 case "--restore-state": o.RestoreState = Next(); break;
                 case "--save-state": o.SaveState = Next(); break;

@@ -47,6 +47,7 @@ The **Bugs (N)** button at the top left of the Graph View (off by default) draws
   - Fix and Ignore put it at the top of `## Fixed` / `## Ignored`, which is added at the end of the file if missing.
   - Reopen and Open put it at the top of `## Open`; a file without sections gets it at the end of its main list.
   - **Delete…** asks first, then removes the whole entry.
+- **Confirmed:** mark a bug you've reproduced with right-click > **Confirmed** or **Mark confirmed** in the Inspector. This adds a `**Confirmed:** 2026-12-06` line (today's date) under the bug's title in BUGS.md; unmarking removes it. A confirmed open bug has a check mark in its diamond, and the Inspector shows a **✓ Confirmed** badge (hover it for the date). The mark stays with the entry when it moves between sections. A `Confirmed:` line written by hand counts too.
 - Edits re-read BUGS.md first, so changes made in an editor in the meantime are kept.
 
 ### Notes overlay (CLAUDE.md)
@@ -74,5 +75,5 @@ Each repository is reopened as it was left: current and compared versions (a com
 
 ### Snapshot mode (automated visual checks)
 
-`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]`
-renders the window to a PNG off-screen and exits, without touching settings. The `--rename-bug`, `--link-bug` and `--unlink-bug` options **edit BUGS.md**, so only use them on a scratch copy.
+`PeteKLink.exe <repo> --snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860] [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--confirm-bug on|off] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .meta,.png] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]`
+renders the window to a PNG off-screen and exits, without touching settings. The `--rename-bug`, `--link-bug`, `--unlink-bug`, `--bug-status`, `--confirm-bug` and `--delete-bug` options **edit BUGS.md**, so only use them on a scratch copy.

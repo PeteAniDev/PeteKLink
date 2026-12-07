@@ -47,7 +47,7 @@ The **Bugs (N)** button at the top left of the Graph View (off by default) draws
   - Fix and Ignore put it at the top of `## Fixed` / `## Ignored`, which is added at the end of the file if missing.
   - Reopen and Open put it at the top of `## Open`; a file without sections gets it at the end of its main list.
   - **Delete…** asks first, then removes the whole entry.
-- **Confirmed:** mark a bug you've reproduced with right-click > **Confirmed** or **Mark confirmed** in the Inspector. This adds a `**Confirmed:** 2026-12-06` line (today's date) under the bug's title in BUGS.md; unmarking removes it. A confirmed open bug has a check mark in its diamond, and the Inspector shows a **✓ Confirmed** badge (hover it for the date). The mark stays with the entry when it moves between sections. A `Confirmed:` line written by hand counts too.
+- **Confirmed:** mark a bug you've reproduced with right-click > **Confirmed** or **Mark confirmed** in the Inspector. This adds a `**Confirmed:** 2026-12-06` line (today's date) under the bug's title in BUGS.md; unmarking removes it. A confirmed open bug is drawn as a diamond with a smaller white diamond inside, and the Inspector shows a **◆ Confirmed** badge (hover it for the date). The mark stays with the entry when it moves between sections. A `Confirmed:` line written by hand counts too.
 - Edits re-read BUGS.md first, so changes made in an editor in the meantime are kept.
 
 ### Notes overlay (CLAUDE.md)

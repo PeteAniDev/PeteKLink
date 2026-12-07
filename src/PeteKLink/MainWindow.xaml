@@ -549,8 +549,7 @@
                                         <Grid Width="11" Height="11" VerticalAlignment="Center">
                                             <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stroke="{DynamicResource BugDarkBrush}" StrokeThickness="1.2"
                                                   Stretch="Uniform"/>
-                                            <Path Data="M 2.9,5.6 L 4.8,7.4 L 8.1,3.9" Stroke="White" StrokeThickness="1.3" StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                            <Path Data="M 5.5,3 L 8,5.5 L 5.5,8 L 3,5.5 Z" Fill="White"/>
                                         </Grid>
                                         <TextBlock Text="Confirmed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Path Data="{StaticResource BugIcon}" Fill="#28A745" Stroke="#1E7E34" StrokeThickness="1.2" Stretch="Uniform"
@@ -834,7 +833,7 @@
                             <Border Margin="6,0,0,0" Padding="7,1" CornerRadius="9" Background="{DynamicResource BugBrush}" VerticalAlignment="Center"
                                     ToolTip="{Binding SelectedBug.ConfirmedText}"
                                     Visibility="{Binding SelectedBug.IsConfirmed, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
-                                <TextBlock Text="&#x2713; Confirmed" FontSize="11" Foreground="White"/>
+                                <TextBlock Text="&#x25C6; Confirmed" FontSize="11" Foreground="White"/>
                             </Border>
                             <TextBlock Text="{Binding SelectedBug.Date}" Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,0,0"
                                        VerticalAlignment="Center"/>

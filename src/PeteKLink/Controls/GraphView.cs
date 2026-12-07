@@ -801,7 +801,7 @@ public sealed class GraphView : FrameworkElement
             if (n == _selected) dc.DrawGeometry(null, SelectPen, Diamond(center, r + 5));
             else if (n == _hover) dc.DrawGeometry(null, HoverPen, Diamond(center, r + 4));
             dc.DrawGeometry(bugFill, NodePen(edge), Diamond(center, r));
-            if (bug.IsConfirmed && bug.Status == BugStatus.Open) DrawCheck(dc, center, r);
+            if (bug.IsConfirmed && bug.Status == BugStatus.Open) DrawConfirmedMark(dc, center, r);
             return;
         }
         bool hexagon = n.IsFolder && !n.GraphExpanded;
@@ -820,19 +820,9 @@ public sealed class GraphView : FrameworkElement
     }
 
 
-    /// <summary>A white check mark inside a confirmed bug's diamond.</summary>
-    static void DrawCheck(DrawingContext dc, Point c, double r)
-    {
-        var g = new StreamGeometry();
-        using (var ctx = g.Open())
-        {
-            ctx.BeginFigure(new Point(c.X - r * 0.42, c.Y + r * 0.02), false, false);
-            ctx.LineTo(new Point(c.X - r * 0.12, c.Y + r * 0.32), true, true);
-            ctx.LineTo(new Point(c.X + r * 0.42, c.Y - r * 0.28), true, true);
-        }
-        g.Freeze();
-        dc.DrawGeometry(null, MakePen(Brushes.White, Math.Max(1.6, r * 0.2)), g);
-    }
+    /// <summary>A smaller white diamond inside a confirmed bug's diamond.</summary>
+    static void DrawConfirmedMark(DrawingContext dc, Point c, double r) =>
+        dc.DrawGeometry(Brushes.White, null, Diamond(c, r * 0.45));
 
     static Rect Square(Point c, double r) => new(c.X - r * 0.9, c.Y - r * 0.9, r * 1.8, r * 1.8);
 

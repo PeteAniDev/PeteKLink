@@ -1,6 +1,7 @@
 # Potential bugs / to review
 
 - **Confirmed toggle untested by hand:** the right-click **Confirmed** item and the Inspector's **Mark confirmed** button were not clicked; marking and unmarking were checked through the same code (`--confirm-bug on|off`) on scratch copies of SlimeProblem's (heading) and PeteKLink's (bullet) BUGS.md, and the file came back byte-identical after unmarking. With a very light custom bug color, the white "◆ Confirmed" badge text and the inner white diamond are hard to see.
+- **New-bug outline hard to see on fixed bugs:** a bug added and fixed since the compared version is a green diamond, so its green "new" outline barely shows (the Inspector's New badge still does). A bug whose title and text were both edited also counts as new.
 
 - **Graph toolbar overlaps when the graph is narrow:** below about 700 px the top-left (Bugs / Notes) and top-right (Fit / Expand changes / Collapse all / settings) controls draw over each other.
 

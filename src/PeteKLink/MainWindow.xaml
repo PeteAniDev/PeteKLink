@@ -552,6 +552,9 @@
                                             <Path Data="M 5.5,3 L 8,5.5 L 5.5,8 L 3,5.5 Z" Fill="White"/>
                                         </Grid>
                                         <TextBlock Text="Confirmed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <Path Data="{StaticResource BugIcon}" Fill="{DynamicResource BugBrush}" Stroke="#28A745" StrokeThickness="1.6" Stretch="Uniform"
+                                              Width="11" Height="11" VerticalAlignment="Center" ToolTip="Added since the compared version"/>
+                                        <TextBlock Text="New" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Path Data="{StaticResource BugIcon}" Fill="#28A745" Stroke="#1E7E34" StrokeThickness="1.2" Stretch="Uniform"
                                               Width="11" Height="11" VerticalAlignment="Center"/>
                                         <TextBlock Text="Fixed" Margin="5,0,12,0" Foreground="{StaticResource TextSecondaryBrush}"/>
@@ -829,6 +832,11 @@
                             <Border Margin="8,0,0,0" Padding="7,1" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource BugBrush}"
                                     VerticalAlignment="Center">
                                 <TextBlock Text="{Binding SelectedBug.StatusText}" FontSize="11" Foreground="{DynamicResource BugDarkBrush}"/>
+                            </Border>
+                            <Border Margin="6,0,0,0" Padding="7,1" CornerRadius="9" BorderThickness="1" BorderBrush="#28A745" Background="#DCFFE4"
+                                    VerticalAlignment="Center" ToolTip="Added since the compared version: not in its BUGS.md"
+                                    Visibility="{Binding SelectedBug.IsNew, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                <TextBlock Text="New" FontSize="11" Foreground="#1E7E34"/>
                             </Border>
                             <Border Margin="6,0,0,0" Padding="7,1" CornerRadius="9" Background="{DynamicResource BugBrush}" VerticalAlignment="Center"
                                     ToolTip="{Binding SelectedBug.ConfirmedText}"

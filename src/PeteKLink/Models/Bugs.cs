@@ -27,6 +27,9 @@ public sealed class BugEntry : OverlayItem
     public int Occurrence { get; init; }
     public bool HeadingStyle { get; init; }
 
+    /// <summary>Not in BUGS.md at the compared version (by title or by text).</summary>
+    public bool IsNew { get; set; }
+
     /// <summary>Set when the entry has a <c>**Confirmed:**</c> line: the date written there (may be empty).</summary>
     public string? Confirmed { get; set; }
     public bool IsConfirmed => Confirmed is not null;
@@ -84,9 +87,25 @@ public static partial class BugDocument
         catch (IOException) { return null; }
     }
 
-    public static List<BugEntry> Load(string path)
+    public static List<BugEntry> Load(string path) => Load(Read(path).Lines);
+
+    /// <summary>Reads BUGS.md content that isn't a file on disk, e.g. from another version.</summary>
+    public static List<BugEntry> LoadText(string text) =>
+        Load(text.TrimStart('﻿').Replace("\r\n", "\n").Split('\n').ToList());
+
+    /// <summary>Sets <see cref="BugEntry.IsNew"/> on each bug that <paramref name="before"/> doesn't have:
+    /// no entry there with the same title or the same text, so renamed or moved bugs don't count.
+    /// With no <paramref name="before"/> (not comparing), nothing is new.</summary>
+    public static void MarkNew(IEnumerable<BugEntry> bugs, IReadOnlyCollection<BugEntry>? before)
     {
-        var (lines, _, _) = Read(path);
+        var titles = before?.Select(b => b.Title).ToHashSet(StringComparer.Ordinal);
+        var bodies = before?.Select(b => b.DisplayBody).Where(t => t.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var b in bugs)
+            b.IsNew = titles is not null && !titles.Contains(b.Title) && !bodies!.Contains(b.DisplayBody);
+    }
+
+    static List<BugEntry> Load(List<string> lines)
+    {
         var list = new List<BugEntry>();
         var firstLines = new Dictionary<string, int>(StringComparer.Ordinal);
         var titles = new Dictionary<string, int>(StringComparer.Ordinal);

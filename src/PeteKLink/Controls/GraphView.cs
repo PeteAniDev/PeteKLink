@@ -80,6 +80,7 @@ public sealed class GraphView : FrameworkElement
     Pen LinkPenHighlight = MakePen(Palette.Accent, 2);
     static readonly Pen SelectPen = MakePen(Palette.Accent, 3);
     static readonly Pen HoverPen = MakePen(Palette.AccentSoft, 3);
+    static readonly Pen NewBugPen = MakePen(Palette.Added, 2.6);
     Pen BugLinkPen = null!, BugLinkManualPen = null!, BugLinkHighlightPen = null!, BugLinkManualHighlightPen = null!, LinkingPen = null!;
     Pen NoteLinkPen = null!, NoteLinkHighlightPen = null!, NoteEdgePen = null!, NoteTextPen = null!, NoteDotPen = null!;
     OverlayColor _bugColor = OverlayColor.Get("Red", "Red"), _noteColor = OverlayColor.Get("Amber", "Amber");
@@ -800,7 +801,8 @@ public sealed class GraphView : FrameworkElement
             };
             if (n == _selected) dc.DrawGeometry(null, SelectPen, Diamond(center, r + 5));
             else if (n == _hover) dc.DrawGeometry(null, HoverPen, Diamond(center, r + 4));
-            dc.DrawGeometry(bugFill, NodePen(edge), Diamond(center, r));
+            // Added since the compared version: a green outline, like an added file.
+            dc.DrawGeometry(bugFill, bug.IsNew ? NewBugPen : NodePen(edge), Diamond(center, r));
             if (bug.IsConfirmed && bug.Status == BugStatus.Open) DrawConfirmedMark(dc, center, r);
             return;
         }

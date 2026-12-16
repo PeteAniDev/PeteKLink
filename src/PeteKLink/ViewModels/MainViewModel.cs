@@ -446,7 +446,9 @@ public sealed class MainViewModel : ObservableObject
                     : $"{ChangedFileCount:N0} changed file{(ChangedFileCount == 1 ? "" : "s")} since {compared.Name}";
             ApplyFilter();
 
-            LoadBugs();
+            var bugsBefore = await LoadComparedBugsAsync(repo, compared);
+            if (gen != _treeGen) return;
+            LoadBugs(bugsBefore);
             await LoadNotesAsync(gen, repo, current, root);
             if (gen != _treeGen) return;
             if (_pendingState is RepoState overlayState)
@@ -764,8 +766,25 @@ public sealed class MainViewModel : ObservableObject
         _ => _settings.ShowIgnoredBugs,
     };
 
-    /// <summary>Re-reads BUGS.md (working tree) and links every bug to the current tree.</summary>
-    void LoadBugs()
+    /// <summary>The bugs in BUGS.md at the compared version: empty when it had no BUGS.md, null when not comparing.</summary>
+    static async Task<List<BugEntry>?> LoadComparedBugsAsync(GitRepository repo, VersionRef compared)
+    {
+        if (compared.IsNone || BugDocument.FindFile(repo.Root) is not string path) return null;
+        try
+        {
+            var rel = Path.GetRelativePath(repo.Root, path).Replace('\\', '/');
+            var bytes = await repo.GetFileBytesAsync(compared, rel);
+            return bytes is null ? new List<BugEntry>() : BugDocument.LoadText(System.Text.Encoding.UTF8.GetString(bytes));
+        }
+        catch (Exception)
+        {
+            return null; // can't tell: mark nothing as new
+        }
+    }
+
+    /// <summary>Re-reads BUGS.md (working tree) and links every bug to the current tree. Bugs that
+    /// <paramref name="before"/> (the compared version's) doesn't have are marked new.</summary>
+    void LoadBugs(List<BugEntry>? before)
     {
         var repo = Repo;
         var root = Root;
@@ -777,6 +796,7 @@ public sealed class MainViewModel : ObservableObject
             try
             {
                 bugs = BugDocument.Load(BugFilePath);
+                BugDocument.MarkNew(bugs, before);
                 var linker = new MentionLinker(root);
                 foreach (var b in bugs)
                 {

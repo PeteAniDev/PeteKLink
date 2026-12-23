@@ -71,7 +71,9 @@ dotnet build
 dotnet run --project src/PeteKLink [path\to\repo]
 ```
 
-Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%\PeteKLink\settings.json`.
+Requires the .NET 10 SDK and `git` on the PATH. Settings are saved to `%AppData%\PeteKLink\settings.json` (`--data FOLDER` uses another folder).
+
+`--embed=HWND` opens the window inside another one, without its own window buttons: that is how it becomes a tab of [PeteKToolkit](https://github.com/PeteAniDev/PeteKToolkit) (`Services/Embedding.cs`).
 
 Each repository is reopened as it was left: current and compared versions (a commit by its hash, if it still exists), open folders in the graph and the Directory tree, hidden nodes, node positions, zoom and pan, the filter, the selected file/bug/note/commit and the active tabs. That state is saved when the app closes or another repository is opened, one file per repository in `%AppData%\PeteKLink\state\`. Pane widths are saved with the window size.
 

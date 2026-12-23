@@ -39,8 +39,11 @@ public static class SettingsStore
 {
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PeteKLink", "settings.json");
+    /// <summary>Settings and remembered repository states. Changed by --data, for tests.</summary>
+    public static string DataFolder { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PeteKLink");
+
+    public static string FilePath => Path.Combine(DataFolder, "settings.json");
 
     public static AppSettings Load()
     {

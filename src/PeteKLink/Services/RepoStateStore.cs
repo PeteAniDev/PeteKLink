@@ -49,8 +49,7 @@ public static class RepoStateStore
 {
     static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
-    public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PeteKLink", "state");
+    public static string Folder => Path.Combine(SettingsStore.DataFolder, "state");
 
     public static string FileFor(string repoRoot)
     {

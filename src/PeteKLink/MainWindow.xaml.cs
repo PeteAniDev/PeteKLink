@@ -108,6 +108,14 @@ public partial class MainWindow : Window
             return;
         }
         var s = _vm.Settings;
+        if (_options.EmbedIn != 0) Embedding.Attach(this, _options.EmbedIn);
+        else PlaceWindow(s);
+        if (s.LeftPaneWidth is double left && left >= 200) LeftPaneColumn.Width = new GridLength(left);
+        if (s.RightPaneWidth is double right && right >= 220) RightPaneColumn.Width = new GridLength(right);
+    }
+
+    void PlaceWindow(AppSettings s)
+    {
         if (s.WindowWidth is double w && s.WindowHeight is double h && w > 400 && h > 300)
         {
             Width = w;
@@ -127,20 +135,21 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
         if (s.WindowMaximized) WindowState = WindowState.Maximized;
-        if (s.LeftPaneWidth is double left && left >= 200) LeftPaneColumn.Width = new GridLength(left);
-        if (s.RightPaneWidth is double right && right >= 220) RightPaneColumn.Width = new GridLength(right);
     }
 
     void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
         if (_options.IsSnapshot) return;
         var s = _vm.Settings;
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        s.WindowLeft = bounds.Left;
-        s.WindowTop = bounds.Top;
-        s.WindowWidth = bounds.Width;
-        s.WindowHeight = bounds.Height;
-        s.WindowMaximized = WindowState == WindowState.Maximized;
+        if (_options.EmbedIn == 0)
+        {
+            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            s.WindowLeft = bounds.Left;
+            s.WindowTop = bounds.Top;
+            s.WindowWidth = bounds.Width;
+            s.WindowHeight = bounds.Height;
+            s.WindowMaximized = WindowState == WindowState.Maximized;
+        }
         s.LeftPaneWidth = LeftPaneColumn.ActualWidth;
         s.RightPaneWidth = RightPaneColumn.ActualWidth;
         SaveRepoState();

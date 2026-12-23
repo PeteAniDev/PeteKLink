@@ -3,7 +3,7 @@ using System.Windows;
 namespace PeteKLink.Services;
 
 /// <summary>
-/// Command line: <c>PeteKLink.exe [repoPath]</c>.
+/// Command line: <c>PeteKLink.exe [repoPath] [--data FOLDER]</c>.
 /// Snapshot mode (for automated checks; never saves settings):
 /// <c>--snapshot out.png [--select path] [--left history] [--center file] [--commit N] [--current REF] [--compare REF] [--hide path] [--picker -|BRANCH] [--expand changes|all] [--fit] [--size 1400x860]
 /// [--bugs open,fixed,ignored] [--bug N] [--rename-bug TEXT] [--link-bug PATH] [--unlink-bug PATH] [--bug-status open|fixed|ignored] [--confirm-bug on|off] [--delete-bug] [--restore-state FILE] [--save-state FILE] [--hide-types .a,.b] [--notes] [--note N] [--label-radius PX] [--appearance key=value,...] [--graph-settings] [--animate] [--cursor X,Y]</c>.
@@ -48,6 +48,8 @@ public sealed class StartupOptions
     public bool GraphSettings { get; private set; }
     public bool Animate { get; private set; }
     public Point? Cursor { get; private set; }
+    /// <summary>--embed=HWND: open inside this window (see <see cref="Embedding"/>).</summary>
+    public nint EmbedIn { get; private set; }
     public int Width { get; private set; } = 1400;
     public int Height { get; private set; } = 860;
 
@@ -55,13 +57,14 @@ public sealed class StartupOptions
 
     public static StartupOptions Parse(string[] args)
     {
-        var o = new StartupOptions();
+        var o = new StartupOptions { EmbedIn = Embedding.ParentFrom(args) };
         for (int i = 0; i < args.Length; i++)
         {
             string Next() => i + 1 < args.Length ? args[++i] : "";
             switch (args[i])
             {
                 case "--snapshot": o.SnapshotPath = Next(); break;
+                case "--data": SettingsStore.DataFolder = System.IO.Path.GetFullPath(Next()); break;
                 case "--select": o.SelectPath = Next(); break;
                 case "--left": o.LeftTab = Next(); break;
                 case "--center": o.CenterTab = Next(); break;
